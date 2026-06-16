@@ -18,7 +18,7 @@ llm = ChatBedrock(
     }
 )
 
-db = SQLDatabase.from_uri("sqlite:///company.db")
+db = SQLDatabase.from_uri("sqlite:///database/company.db")
 
 toolkit = SQLDatabaseToolkit(db=db, llm=llm)
 tools = toolkit.get_tools()

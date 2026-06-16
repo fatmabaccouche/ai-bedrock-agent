@@ -46,7 +46,8 @@ def run_sql_query(query: str) -> str:
         return "Erreur : seules les requêtes SELECT sont autorisées."
 
     try:
-        connection = sqlite3.connect("company.db")
+        connection = sqlite3.connect("database/company.db")
+        
         cursor = connection.cursor()
         cursor.execute(query)
         rows = cursor.fetchall()
