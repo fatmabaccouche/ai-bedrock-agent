@@ -10,6 +10,7 @@ from langgraph.checkpoint.memory import MemorySaver
 
 load_dotenv()
 
+#initialiser le modèle
 llm = ChatBedrock(
     model_id="amazon.nova-lite-v1:0",
     credentials_profile_name=os.getenv("AWS_PROFILE"),
@@ -20,7 +21,34 @@ llm = ChatBedrock(
     }
 )
 
+#Création des outils
 @tool
+
+@tool
+def web_search(query: str) -> str:
+    """Utilise cet outil pour rechercher des informations récentes sur Internet."""
+    print("===== WEB SEARCH APPELÉ =====")
+    print("Requête :", query)
+
+    try:
+        results = list(DDGS().text(query, max_results=3))
+
+        if not results:
+            return "Aucun résultat trouvé."
+
+        summary = ""
+        for r in results:
+            summary += (
+                f"Titre : {r.get('title', 'Sans titre')}\n"
+                f"Résumé : {r.get('body', 'Pas de résumé')}\n"
+                f"Lien : {r.get('href', '')}\n\n"
+            )
+
+        return summary
+
+    except Exception as e:
+        return f"Erreur recherche web : {repr(e)}"
+
 def get_user_info(user_id: str) -> str:
     """Utilise cet outil pour récupérer les informations d’un utilisateur depuis une API REST."""
     url = f"https://jsonplaceholder.typicode.com/users/{user_id}"
@@ -47,7 +75,7 @@ def run_sql_query(query: str) -> str:
 
     try:
         connection = sqlite3.connect("database/company.db")
-        
+
         cursor = connection.cursor()
         cursor.execute(query)
         rows = cursor.fetchall()
@@ -72,18 +100,22 @@ Règles :
 - Pour la base SQL, utilise uniquement des requêtes SELECT.
 """
 
+#permettre à l’agent de se souvenir des messages précédents dans la même conversation.
 memory = MemorySaver()
+
+#agent ReAct
+#combiner le modèle AWS Bedrock avec les deux outils
 
 agent = create_react_agent(
     model=llm,
-    tools=[get_user_info, run_sql_query],
+    tools=[get_user_info, run_sql_query, web_search],
     prompt=system_prompt,
-    checkpointer=memory
+    checkpointer=st.session_state.memory
 )
 
 config = {
-    "configurable": {"thread_id": "conversation_test"},
-    "recursion_limit": 8
+    "configurable": {"thread_id": "conversation_test"}, #identifie la conversation pour conserver la mémoire
+    "recursion_limit": 8 #limite le nombre d’étapes afin d’éviter les boucles infinies
 }
 
 print("\n--- Question 1 : API REST ---")
