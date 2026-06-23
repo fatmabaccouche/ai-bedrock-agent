@@ -6,7 +6,7 @@ from dotenv import load_dotenv
 from ddgs import DDGS
 
 from langchain_aws import ChatBedrock
-from langchain_core.tools import tool
+from langchain_core.tools import tool 
 from langgraph.prebuilt import create_react_agent
 from langgraph.checkpoint.memory import MemorySaver
 
@@ -16,14 +16,16 @@ from tavily import TavilyClient
 import boto3
 from datetime import datetime
 
-load_dotenv()
-tavily_client = TavilyClient(api_key=os.getenv("TAVILY_API_KEY"))
 
+load_dotenv() #Chargement des variables d'environnement
+tavily_client = TavilyClient(api_key=os.getenv("TAVILY_API_KEY")) #Création du client Tavily
+
+#Interface Streamlit
 st.set_page_config(page_title="Agent IA Autonome", page_icon="🤖")
-
-st.title("🤖 Agent IA Autonome")
+st.title(" Agent IA Autonome")
 st.caption("AWS Bedrock + LangChain + Tools")
 
+#Création du modèle IA
 llm = ChatBedrock(
     model_id="amazon.nova-lite-v1:0",
     credentials_profile_name=os.getenv("AWS_PROFILE"),
@@ -34,6 +36,7 @@ llm = ChatBedrock(
     }
 )
 
+#Connexion DynamoDB 
 session = boto3.Session(
     profile_name=os.getenv("AWS_PROFILE"),
     region_name=os.getenv("AWS_DYNAMODB_REGION")
@@ -44,9 +47,12 @@ dynamodb = session.resource("dynamodb")
 memory_table = dynamodb.Table(os.getenv("DYNAMODB_TABLE"))
 USER_ID = os.getenv("USER_ID", "default_user")
 
-
+#sauvegarder une préférence utilisateur
 def save_user_memory(preference: str) -> str:
     try:
+
+        #sauvegarder la préférence
+
         memory_table.put_item(
             Item={
                 "user_id": USER_ID,
@@ -58,7 +64,7 @@ def save_user_memory(preference: str) -> str:
     except Exception as e:
         return f"Erreur sauvegarde DynamoDB : {e}"
 
-
+#lire la préférence enregistrée dans DynamoDB 
 def load_user_memory() -> str:
     try:
         response = memory_table.get_item(
@@ -73,6 +79,7 @@ def load_user_memory() -> str:
 
     except Exception as e:
         return f"Erreur lecture DynamoDB : {e}"
+
 
 @tool
 def get_user_info(user_id: str) -> str:
@@ -347,7 +354,15 @@ if user_input:
             )
 
             final_answer = response["messages"][-1].content
+            import re
 
+            final_answer = re.sub(
+            r"<thinking>.*?</thinking>",
+            "",
+            final_answer,
+            flags=re.DOTALL
+            ).strip()
+            
         with st.expander("Étapes intermédiaires / outils utilisés"):
             for msg in response["messages"]:
                 st.write(msg)
