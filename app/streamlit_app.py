@@ -1,33 +1,43 @@
 import os
+import re
+import time
 import sqlite3
 import requests
 import streamlit as st
+import boto3
+
+from datetime import datetime
 from dotenv import load_dotenv
 from ddgs import DDGS
+from tavily import TavilyClient
 
 from langchain_aws import ChatBedrock
-from langchain_core.tools import tool 
+from langchain_core.tools import tool
 from langgraph.prebuilt import create_react_agent
 from langgraph.checkpoint.memory import MemorySaver
 
-import time
-from tavily import TavilyClient
 
-import boto3
-from datetime import datetime
+# =========================
+# Chargement configuration
+# =========================
+load_dotenv()
+
+tavily_client = TavilyClient(api_key=os.getenv("TAVILY_API_KEY"))
 
 
-load_dotenv() #Chargement des variables d'environnement
-tavily_client = TavilyClient(api_key=os.getenv("TAVILY_API_KEY")) #Création du client Tavily
-
-#Interface Streamlit
+# =========================
+# Interface Streamlit
+# =========================
 st.set_page_config(page_title="Agent IA Autonome", page_icon="🤖")
-st.title(" Agent IA Autonome")
+st.title("🤖 Agent IA Autonome")
 st.caption("AWS Bedrock + LangChain + Tools")
 
-#Création du modèle IA
+
+# =========================
+# Modèle AWS Bedrock
+# =========================
 llm = ChatBedrock(
-    model_id="amazon.nova-lite-v1:0",
+    model_id=os.getenv("BEDROCK_MODEL_ID", "amazon.nova-lite-v1:0"),
     credentials_profile_name=os.getenv("AWS_PROFILE"),
     region_name=os.getenv("AWS_BEDROCK_REGION"),
     model_kwargs={
@@ -36,23 +46,22 @@ llm = ChatBedrock(
     }
 )
 
-#Connexion DynamoDB 
+
+# =========================
+# DynamoDB mémoire persistante
+# =========================
 session = boto3.Session(
     profile_name=os.getenv("AWS_PROFILE"),
     region_name=os.getenv("AWS_DYNAMODB_REGION")
 )
 
 dynamodb = session.resource("dynamodb")
-
 memory_table = dynamodb.Table(os.getenv("DYNAMODB_TABLE"))
 USER_ID = os.getenv("USER_ID", "default_user")
 
-#sauvegarder une préférence utilisateur
+
 def save_user_memory(preference: str) -> str:
     try:
-
-        #sauvegarder la préférence
-
         memory_table.put_item(
             Item={
                 "user_id": USER_ID,
@@ -64,12 +73,10 @@ def save_user_memory(preference: str) -> str:
     except Exception as e:
         return f"Erreur sauvegarde DynamoDB : {e}"
 
-#lire la préférence enregistrée dans DynamoDB 
+
 def load_user_memory() -> str:
     try:
-        response = memory_table.get_item(
-            Key={"user_id": USER_ID}
-        )
+        response = memory_table.get_item(Key={"user_id": USER_ID})
         item = response.get("Item")
 
         if not item:
@@ -81,6 +88,9 @@ def load_user_memory() -> str:
         return f"Erreur lecture DynamoDB : {e}"
 
 
+# =========================
+# Outil API REST utilisateur
+# =========================
 @tool
 def get_user_info(user_id: str) -> str:
     """
@@ -106,8 +116,12 @@ def get_user_info(user_id: str) -> str:
         )
 
     except Exception as e:
-        return f"Erreur API : {e}"
+        return f"Erreur API : {e}. Ne pas inventer de réponse."
 
+
+# =========================
+# Outil SQL
+# =========================
 @tool
 def run_sql_query(query: str) -> str:
     """
@@ -120,7 +134,7 @@ def run_sql_query(query: str) -> str:
     print("Requête SQL :", query)
 
     if not query.strip().lower().startswith("select"):
-        return "Erreur : seules les requêtes SELECT sont autorisées."
+        return "Erreur : seules les requêtes SELECT sont autorisées. Ne pas inventer de réponse."
 
     try:
         connection = sqlite3.connect("database/company.db")
@@ -130,46 +144,17 @@ def run_sql_query(query: str) -> str:
         connection.close()
 
         if not rows:
-            return "Aucun résultat trouvé."
+            return "Aucun résultat trouvé dans la base de données. Ne pas inventer de réponse."
 
         return str(rows)
 
     except Exception as e:
-        return f"Erreur SQL : {e}"
+        return f"Erreur SQL : {e}. Ne pas inventer de réponse."
 
-@tool
-def web_search(query: str) -> str:
-    """
-    Utilise cet outil pour rechercher des informations récentes sur Internet :
-    actualités, météo, président actuel, versions de logiciels, prix actuels,
-    événements sportifs ou toute information susceptible de changer.
-    """
-    print("===== WEB SEARCH APPELÉ =====")
-    print("Requête Web :", query)
 
-    try:
-        results = list(DDGS().text(query, max_results=3))
-
-        if not results:
-            return "Aucun résultat trouvé."
-
-        summary = ""
-        for r in results:
-            title = r.get("title", "Sans titre")
-            body = r.get("body", "Pas de résumé")
-            href = r.get("href", "")
-
-            summary += (
-                f"Titre : {title}\n"
-                f"Résumé : {body}\n"
-                f"Lien : {href}\n\n"
-            )
-
-        return summary
-
-    except Exception as e:
-        return f"Erreur recherche web : {repr(e)}"
-
+# =========================
+# Outil Web Search avec Retry + Fallback
+# =========================
 @tool
 def web_search(query: str) -> str:
     """
@@ -179,7 +164,6 @@ def web_search(query: str) -> str:
     print("===== WEB SEARCH APPELÉ =====")
     print("Requête Web :", query)
 
-    # 1) Première stratégie : DuckDuckGo avec retry
     for attempt in range(1, 4):
         try:
             print(f"Tentative DuckDuckGo {attempt}/3")
@@ -202,7 +186,6 @@ def web_search(query: str) -> str:
             print(f"Erreur DuckDuckGo tentative {attempt} :", e)
             time.sleep(1)
 
-    # 2) Stratégie alternative : Tavily
     try:
         print("DuckDuckGo a échoué. Passage à Tavily...")
 
@@ -226,12 +209,15 @@ def web_search(query: str) -> str:
 
             return summary
 
-        return "Aucun résultat trouvé avec DuckDuckGo ni Tavily."
+        return "Aucun résultat trouvé avec DuckDuckGo ni Tavily. Ne pas inventer de réponse."
 
     except Exception as e:
-        return f"Erreur recherche web après retry et fallback : {e}"
-    
+        return f"Erreur recherche web après retry et fallback : {e}. Ne pas inventer de réponse."
 
+
+# =========================
+# Outil météo Open-Meteo
+# =========================
 @tool
 def get_weather(city: str) -> str:
     """
@@ -254,7 +240,7 @@ def get_weather(city: str) -> str:
     city_lower = city.lower().strip()
 
     if city_lower not in coordinates:
-        return f"Ville '{city}' non disponible."
+        return f"Ville '{city}' non disponible dans l'outil météo. Ne pas inventer de réponse."
 
     latitude, longitude = coordinates[city_lower]
 
@@ -278,29 +264,69 @@ def get_weather(city: str) -> str:
         )
 
     except Exception as e:
-        return f"Erreur météo : {e}"
-    
+        return f"Erreur météo : {e}. Ne pas inventer de réponse."
 
+
+# =========================
+# Prompt anti-hallucination
+# =========================
 system_prompt = """
-Tu es un agent IA autonome connecté à trois outils : API REST, SQL et Web Search.
+Tu es un agent IA autonome disposant de quatre outils :
+- get_user_info : API REST utilisateur
+- run_sql_query : base de données SQLite
+- web_search : recherche Web
+- get_weather : API météo Open-Meteo
 
-Règles obligatoires :
-- Pour une information actuelle, récente ou susceptible de changer, utilise web_search.
-- Pour une question sur un président actuel, météo, prix actuel, version de logiciel ou actualité, utilise web_search.
-- Pour une question sur les employés, salaires, départements ou rôles, utilise run_sql_query.
-- Pour une question sur un utilisateur externe avec un numéro, utilise get_user_info.
-- Pour SQL, utilise uniquement des requêtes SELECT.
-- Ne répète pas le même outil plusieurs fois inutilement.
-- Après quelques essais, donne une réponse finale claire.
-- Pour toute question concernant la météo ou la température actuelle d'une ville, utilise obligatoirement get_weather.
+Tu dois respecter STRICTEMENT les règles suivantes :
+
+1. N'invente jamais une information.
+2. Si une information nécessite un outil, tu dois obligatoirement utiliser cet outil.
+3. Utilise uniquement les informations réellement retournées par les outils.
+4. Si un outil retourne une erreur, aucun résultat, ou contient “Ne pas inventer de réponse”, tu dois dire clairement que l'information est indisponible.
+5. N'essaie jamais de compléter, deviner ou supposer une réponse.
+6. Ne dis jamais qu'une information est vraie si elle n'a pas été fournie par un outil ou par la conversation.
+7. Ne mélange pas les résultats de plusieurs outils sans raison.
+
+Règles d'utilisation des outils :
+
+• Questions sur les employés, salaires, départements ou rôles :
+→ utilise obligatoirement run_sql_query.
+
+• Questions concernant un utilisateur externe identifié par un numéro :
+→ utilise obligatoirement get_user_info.
+
+• Questions sur la météo actuelle, température, humidité ou vent :
+→ utilise obligatoirement get_weather.
+
+• Questions concernant les actualités, un président actuel, un prix actuel,
+une version de logiciel, un événement récent ou toute information susceptible d'évoluer :
+→ utilise obligatoirement web_search.
+
+Contraintes SQL :
+- Utilise uniquement des requêtes SELECT.
+- Ne génère jamais de requête UPDATE, INSERT, DELETE ou DROP.
+
+Contraintes de réponse :
+- Réponds clairement et simplement.
+- Si l’outil ne donne pas de résultat, réponds : “Je ne dispose pas de cette information dans les données disponibles.”
+- Ne montre pas les balises <thinking> dans la réponse finale.
+- Après avoir obtenu les résultats des outils, rédige une réponse fidèle aux informations obtenues.
 """
 
+
+# =========================
+# Mémoire court terme
+# =========================
 if "memory" not in st.session_state:
     st.session_state.memory = MemorySaver()
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
+
+# =========================
+# Création agent ReAct
+# =========================
 agent = create_react_agent(
     model=llm,
     tools=[
@@ -315,13 +341,21 @@ agent = create_react_agent(
 
 config = {
     "configurable": {"thread_id": "streamlit_conversation"},
-    "recursion_limit": 6
+    "recursion_limit": 20
 }
 
+
+# =========================
+# Affichage historique
+# =========================
 for message in st.session_state.messages:
     with st.chat_message(message["role"]):
         st.markdown(message["content"])
 
+
+# =========================
+# Sidebar mémoire persistante
+# =========================
 st.sidebar.header("Mémoire persistante")
 
 saved_memory = load_user_memory()
@@ -334,41 +368,74 @@ if st.sidebar.button("Sauvegarder la préférence"):
     result = save_user_memory(new_preference)
     st.sidebar.success(result)
 
+# =========================
+# Chat utilisateur
+# =========================
 user_input = st.chat_input("Posez votre question...")
 
 if user_input:
-    st.session_state.messages.append({"role": "user", "content": user_input})
+
+    st.session_state.messages.append(
+        {"role": "user", "content": user_input}
+    )
 
     with st.chat_message("user"):
         st.markdown(user_input)
 
     with st.chat_message("assistant"):
-        with st.spinner("L'agent réfléchit..."):
-            response = agent.invoke(
-                {
-                    "messages": [
-                        {"role": "user", "content": user_input}
-                    ]
-                },
-                config=config
-            )
 
-            final_answer = response["messages"][-1].content
-            import re
+        placeholder = st.empty()
+        final_answer = ""
+
+        for event in agent.stream(
+            {
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": user_input
+                    }
+                ]
+            },
+            config=config,
+            stream_mode="values"
+        ):
+            
+
+            if "messages" not in event:
+                continue
+
+            last_message = event["messages"][-1]
+
+            if not hasattr(last_message, "content"):
+                continue
+
+            content = last_message.content
+
+            if isinstance(content, str):
+                final_answer = content
+
+            elif isinstance(content, list):
+                final_answer = "".join(
+                    block.get("text", "")
+                    for block in content
+                    if isinstance(block, dict)
+                )
+
+            else:
+                final_answer = str(content)
 
             final_answer = re.sub(
-            r"<thinking>.*?</thinking>",
-            "",
-            final_answer,
-            flags=re.DOTALL
+                r"<thinking>.*?</thinking>",
+                "",
+                final_answer,
+                flags=re.DOTALL
             ).strip()
-            
-        with st.expander("Étapes intermédiaires / outils utilisés"):
-            for msg in response["messages"]:
-                st.write(msg)
 
-        st.markdown(final_answer)
+            placeholder.markdown(final_answer)
 
-    st.session_state.messages.append(
-        {"role": "assistant", "content": final_answer}
-    )
+        st.session_state.messages.append(
+            {
+                "role": "assistant",
+                "content": final_answer
+            }
+        )
