@@ -18,11 +18,20 @@
           "containerPort": 8501,
           "hostPort": 8501,
           "protocol": "tcp"
+        },
+        {
+          "containerPort": 8000,
+          "hostPort": 8000,
+          "protocol": "tcp"
         }
       ],
       "environment": [
         {
-          "name": "AWS_REGION",
+          "name": "AWS_BEDROCK_REGION",
+          "value": "us-east-1"
+        },
+        {
+          "name": "AWS_DYNAMODB_REGION",
           "value": "us-east-1"
         },
         {
@@ -39,7 +48,7 @@
         },
         {
           "name": "TAVILY_API_KEY",
-          "value": "<TAVILY_API_KEY>"
+          "value": "***TAVILY_API_KEY_REMOVED***"
         }
       ]
     }

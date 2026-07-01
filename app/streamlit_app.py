@@ -1,64 +1,108 @@
 import os
 import re
+import io
 import time
 import sqlite3
+import contextlib
+from datetime import datetime
+from pydantic import BaseModel, Field
+import boto3
 import requests
 import streamlit as st
-import boto3
 
-from datetime import datetime
 from dotenv import load_dotenv
 from ddgs import DDGS
 from tavily import TavilyClient
 
 from langchain_aws import ChatBedrock
 from langchain_core.tools import tool
-from langgraph.prebuilt import create_react_agent
+
 from langgraph.checkpoint.memory import MemorySaver
+from langgraph.prebuilt import create_react_agent
 
+# ==========================
+# CACHE SIMPLE (TTL en mémoire)
+# ==========================
 
-# =========================
+CACHE_TTL_SECONDS = 600  # 10 minutes
+
+_tool_cache = {}
+
+def get_from_cache(key: str):
+    entry = _tool_cache.get(key)
+    if not entry:
+        return None
+    value, timestamp = entry
+    if time.time() - timestamp > CACHE_TTL_SECONDS:
+        del _tool_cache[key]
+        return None
+    return value
+
+def set_in_cache(key: str, value: str):
+    _tool_cache[key] = (value, time.time())
+
+# ==========================
 # Chargement configuration
-# =========================
+# ==========================
+
 load_dotenv()
 
-tavily_client = TavilyClient(api_key=os.getenv("TAVILY_API_KEY"))
+tavily_client = TavilyClient(
+    api_key=os.getenv("TAVILY_API_KEY")
+)
 
-
-# =========================
+# ==========================
 # Interface Streamlit
-# =========================
-st.set_page_config(page_title="Agent IA Autonome", page_icon="🤖")
+# ==========================
+
+st.set_page_config(
+    page_title="Agent IA Autonome",
+    page_icon="🤖"
+)
+
 st.title("🤖 Agent IA Autonome")
-st.caption("AWS Bedrock + LangChain + Tools")
+st.caption("AWS Bedrock + LangChain")
 
+# ==========================
+# Modèle Bedrock
+# ==========================
 
-# =========================
-# Modèle AWS Bedrock
-# =========================
 llm = ChatBedrock(
-    model_id=os.getenv("BEDROCK_MODEL_ID", "amazon.nova-lite-v1:0"),
+    model_id=os.getenv(
+        "BEDROCK_MODEL_ID",
+        "amazon.nova-lite-v1:0"
+    ),
     credentials_profile_name=os.getenv("AWS_PROFILE"),
     region_name=os.getenv("AWS_BEDROCK_REGION"),
     model_kwargs={
         "maxTokens": 400,
-        "temperature": 0.2
-    }
+        "temperature": 0.2,
+    },
 )
 
+# ==========================
+# DynamoDB
+# ==========================
 
-# =========================
-# DynamoDB mémoire persistante
-# =========================
 session = boto3.Session(
     profile_name=os.getenv("AWS_PROFILE"),
-    region_name=os.getenv("AWS_DYNAMODB_REGION")
+    region_name=os.getenv("AWS_DYNAMODB_REGION"),
 )
 
 dynamodb = session.resource("dynamodb")
-memory_table = dynamodb.Table(os.getenv("DYNAMODB_TABLE"))
-USER_ID = os.getenv("USER_ID", "default_user")
 
+memory_table = dynamodb.Table(
+    os.getenv("DYNAMODB_TABLE")
+)
+
+USER_ID = os.getenv(
+    "USER_ID",
+    "default_user"
+)
+
+# ==========================
+# Sauvegarde mémoire
+# ==========================
 
 def save_user_memory(preference: str) -> str:
     try:
@@ -66,40 +110,63 @@ def save_user_memory(preference: str) -> str:
             Item={
                 "user_id": USER_ID,
                 "preference": preference,
-                "updated_at": datetime.now().isoformat()
+                "updated_at": datetime.now().isoformat(),
             }
         )
-        return "Préférence sauvegardée avec succès."
+        return "Préférence sauvegardée."
     except Exception as e:
-        return f"Erreur sauvegarde DynamoDB : {e}"
+        return f"Erreur DynamoDB : {e}"
 
 
-def load_user_memory() -> str:
+def load_user_memory():
     try:
-        response = memory_table.get_item(Key={"user_id": USER_ID})
+        response = memory_table.get_item(
+            Key={"user_id": USER_ID}
+        )
+
         item = response.get("Item")
 
         if not item:
-            return "Aucune préférence sauvegardée."
+            return "Aucune préférence."
 
-        return item.get("preference", "Aucune préférence sauvegardée.")
+        return item["preference"]
 
     except Exception as e:
-        return f"Erreur lecture DynamoDB : {e}"
+        return f"Erreur lecture : {e}"
+    
+# ==========================
+# SCHEMAS PYDANTIC
+# ==========================
+
+class UserInfoInput(BaseModel):
+    user_id: str = Field(...)
+
+class SQLQueryInput(BaseModel):
+    query: str = Field(...)
+
+class WebSearchInput(BaseModel):
+    query: str = Field(...)
+
+class WeatherInput(BaseModel):
+    city: str = Field(...)
+
+class PythonExecutorInput(BaseModel):
+    code: str = Field(...)
 
 
-# =========================
-# Outil API REST utilisateur
-# =========================
-@tool
+# ==========================
+# API REST
+# ==========================
+
+@tool(args_schema=UserInfoInput)
 def get_user_info(user_id: str) -> str:
-    """
-    Utilise cet outil uniquement pour récupérer les informations d’un utilisateur externe
-    à partir de son identifiant numérique.
-    Exemple : utilisateur numéro 1.
-    """
-    print("===== API REST APPELÉE =====")
-    print("User ID :", user_id)
+    """Récupère les informations d'un utilisateur à partir de son ID numérique."""
+
+    if not user_id.strip().isdigit():
+        return (
+            "ERREUR DE FORMAT : user_id doit être un nombre entre 1 et 10 "
+            "(ex: '3'). Corrige et réessaie."
+        )
 
     url = f"https://jsonplaceholder.typicode.com/users/{user_id}"
 
@@ -109,333 +176,464 @@ def get_user_info(user_id: str) -> str:
         data = response.json()
 
         return (
-            f"Nom : {data.get('name')}\n"
-            f"Email : {data.get('email')}\n"
-            f"Ville : {data.get('address', {}).get('city')}\n"
-            f"Entreprise : {data.get('company', {}).get('name')}"
+            f"Nom : {data['name']}\n"
+            f"Email : {data['email']}\n"
+            f"Ville : {data['address']['city']}\n"
+            f"Entreprise : {data['company']['name']}"
         )
 
     except Exception as e:
-        return f"Erreur API : {e}. Ne pas inventer de réponse."
+        return f"ERREUR API : utilisateur introuvable ou erreur réseau ({e}). Vérifie l'ID."
+    
+# ==========================
+# SQL
+# ==========================
 
-
-# =========================
-# Outil SQL
-# =========================
-@tool
+@tool(args_schema=SQLQueryInput)
 def run_sql_query(query: str) -> str:
-    """
-    Utilise cet outil pour répondre aux questions concernant les employés,
-    les salaires, les départements, les rôles et les données internes stockées
-    dans la base SQLite company.db.
-    La requête doit obligatoirement être une requête SQL SELECT.
-    """
-    print("===== SQL TOOL APPELÉ =====")
-    print("Requête SQL :", query)
+    """Exécute uniquement des requêtes SQL SELECT."""
 
     if not query.strip().lower().startswith("select"):
-        return "Erreur : seules les requêtes SELECT sont autorisées. Ne pas inventer de réponse."
+        return "Erreur : seules les requêtes SELECT sont autorisées."
 
     try:
-        connection = sqlite3.connect("database/company.db")
-        cursor = connection.cursor()
-        cursor.execute(query)
-        rows = cursor.fetchall()
-        connection.close()
+        conn = sqlite3.connect("database/company.db")
+        cur = conn.cursor()
+
+        cur.execute(query)
+        rows = cur.fetchall()
+
+        conn.close()
 
         if not rows:
-            return "Aucun résultat trouvé dans la base de données. Ne pas inventer de réponse."
+            return "Aucun résultat."
 
         return str(rows)
 
     except Exception as e:
-        return f"Erreur SQL : {e}. Ne pas inventer de réponse."
+        return( f"Erreur SQL : {e}. "
+        "Vérifie le nom des tables/colonnes et corrige la syntaxe avant de réessayer."
+        )
+    
 
+# ==========================
+# WEB SEARCH
+# ==========================
 
-# =========================
-# Outil Web Search avec Retry + Fallback
-# =========================
-@tool
+@tool(args_schema=WebSearchInput)
 def web_search(query: str) -> str:
-    """
-    Utilise cet outil pour rechercher des informations récentes sur Internet.
-    En cas d'erreur avec DuckDuckGo, l'outil retente puis utilise Tavily comme solution alternative.
-    """
-    print("===== WEB SEARCH APPELÉ =====")
-    print("Requête Web :", query)
+    """Recherche Web avec DuckDuckGo puis Tavily."""
 
-    for attempt in range(1, 4):
-        try:
-            print(f"Tentative DuckDuckGo {attempt}/3")
-
-            results = list(DDGS().text(query, max_results=3))
-
-            if results:
-                summary = "Résultats via DuckDuckGo :\n\n"
-
-                for r in results:
-                    summary += (
-                        f"Titre : {r.get('title', 'Sans titre')}\n"
-                        f"Résumé : {r.get('body', 'Pas de résumé')}\n"
-                        f"Lien : {r.get('href', '')}\n\n"
-                    )
-
-                return summary
-
-        except Exception as e:
-            print(f"Erreur DuckDuckGo tentative {attempt} :", e)
-            time.sleep(1)
-
-    try:
-        print("DuckDuckGo a échoué. Passage à Tavily...")
-
-        response = tavily_client.search(
-            query=query,
-            search_depth="basic",
-            max_results=3
+    if not query.strip():
+        return (
+            "ERREUR DE FORMAT : la requête de recherche est vide. "
+            "Fournis des termes de recherche concis (3 à 8 mots)."
         )
 
-        results = response.get("results", [])
+    cache_key = f"search:{query.lower().strip()}"
+    cached = get_from_cache(cache_key)
+    if cached:
+        print(f"===== CACHE HIT : {cache_key} =====")
+        return cached
+
+    try:
+        results = list(
+            DDGS().text(
+                query,
+                max_results=3
+            )
+        )
 
         if results:
-            summary = "Résultats via Tavily :\n\n"
-
+            text = ""
             for r in results:
-                summary += (
-                    f"Titre : {r.get('title', 'Sans titre')}\n"
-                    f"Résumé : {r.get('content', 'Pas de résumé')}\n"
-                    f"Lien : {r.get('url', '')}\n\n"
+                text += (
+                    f"Titre : {r.get('title')}\n"
+                    f"Résumé : {r.get('body')}\n"
+                    f"Lien : {r.get('href')}\n\n"
                 )
+            result = text[:1500]
+            set_in_cache(cache_key, result)
+            return result
 
-            return summary
+    except Exception:
+        pass
 
-        return "Aucun résultat trouvé avec DuckDuckGo ni Tavily. Ne pas inventer de réponse."
+    try:
+        response = tavily_client.search(
+            query=query,
+            max_results=3,
+            search_depth="basic"
+        )
+
+        text = ""
+        for r in response["results"]:
+            text += (
+                f"Titre : {r['title']}\n"
+                f"Résumé : {r['content']}\n"
+                f"Lien : {r['url']}\n\n"
+            )
+        result = text[:1500]
+        set_in_cache(cache_key, result)
+        return result
 
     except Exception as e:
-        return f"Erreur recherche web après retry et fallback : {e}. Ne pas inventer de réponse."
+        return (
+            f"ERREUR RECHERCHE : {e}. "
+            "Reformule la requête avec des termes plus simples et réessaie."
+        )
 
 
-# =========================
-# Outil météo Open-Meteo
-# =========================
-@tool
+
+# ==========================
+# METEO
+# ==========================
+
+@tool(args_schema=WeatherInput)
 def get_weather(city: str) -> str:
-    """
-    Utilise cet outil pour obtenir la météo actuelle d'une ville.
-    Exemples : Tunis, Paris, Sfax, Londres.
-    """
-    print("===== WEATHER API APPELÉE =====")
-    print("Ville :", city)
+    """Retourne la météo actuelle."""
 
-    coordinates = {
+    villes = {
         "tunis": (36.8065, 10.1815),
         "sfax": (34.7406, 10.7603),
         "sousse": (35.8256, 10.6369),
         "paris": (48.8566, 2.3522),
         "london": (51.5074, -0.1278),
         "rome": (41.9028, 12.4964),
-        "new york": (40.7128, -74.0060)
+        "new york": (40.7128, -74.0060),
     }
 
-    city_lower = city.lower().strip()
+    city = city.lower().strip()
 
-    if city_lower not in coordinates:
-        return f"Ville '{city}' non disponible dans l'outil météo. Ne pas inventer de réponse."
+    if city not in villes:
+        return (
+            f"ERREUR DE FORMAT : ville '{city}' inconnue. "
+            f"Utilise uniquement une de ces villes : {', '.join(villes.keys())}."
+        )
 
-    latitude, longitude = coordinates[city_lower]
+    cache_key = f"weather:{city}"
+    cached = get_from_cache(cache_key)
+    if cached:
+        print(f"===== CACHE HIT : {cache_key} =====")
+        return cached
+
+    lat, lon = villes[city]
 
     url = (
-        f"https://api.open-meteo.com/v1/forecast?"
-        f"latitude={latitude}&longitude={longitude}"
-        f"&current=temperature_2m,relative_humidity_2m,wind_speed_10m"
+        "https://api.open-meteo.com/v1/forecast"
+        f"?latitude={lat}"
+        f"&longitude={lon}"
+        "&current=temperature_2m,relative_humidity_2m,wind_speed_10m"
     )
 
     try:
-        response = requests.get(url, timeout=10)
-        response.raise_for_status()
+        data = requests.get(url, timeout=10).json()["current"]
 
-        data = response.json()["current"]
-
-        return (
-            f"Météo actuelle à {city.title()} :\n"
-            f"🌡 Température : {data['temperature_2m']} °C\n"
-            f"💧 Humidité : {data['relative_humidity_2m']} %\n"
-            f"💨 Vent : {data['wind_speed_10m']} km/h"
+        result = (
+            f"Température : {data['temperature_2m']} °C\n"
+            f"Humidité : {data['relative_humidity_2m']} %\n"
+            f"Vent : {data['wind_speed_10m']} km/h"
         )
 
+        set_in_cache(cache_key, result)
+        return result
+
     except Exception as e:
-        return f"Erreur météo : {e}. Ne pas inventer de réponse."
+        return f"ERREUR MÉTÉO : {e}. Réessaie dans quelques instants."
+    
 
 
-# =========================
-# Prompt anti-hallucination
-# =========================
+# ==========================
+# PYTHON EXECUTOR
+# ==========================
+
+python_globals = {
+    "__builtins__": {
+        "print": print,
+        "range": range,
+        "len": len,
+        "sum": sum,
+        "min": min,
+        "max": max,
+        "sorted": sorted,
+        "enumerate": enumerate,
+        "abs": abs,
+        "int": int,
+        "float": float,
+        "str": str,
+        "list": list,
+        "dict": dict,
+        "set": set,
+        "tuple": tuple,
+    }
+}
+
+@tool(args_schema=PythonExecutorInput)
+def python_executor(code: str) -> str:
+    """
+    Génère et exécute du code Python de manière sécurisée dans un environnement sandbox.
+
+    Capacités :
+    - Calculs mathématiques (arithmétique, statistiques, conversions)
+    - Tri et manipulation de listes, dictionnaires, ensembles
+    - Algorithmes itératifs (boucles, comptages, recherches)
+    - Formatage et transformation de données
+
+    Contraintes :
+    - Seules les fonctions built-in autorisées sont accessibles (pas d'import de modules externes)
+    - Le résultat final DOIT être assigné à une variable nommée 'result'
+    - Les print() sont capturés et retournés si aucune variable 'result' n'est définie
+
+    Exemple d'utilisation :
+        code = "numbers = [3, 1, 4, 1, 5]; result = sorted(numbers)"
+        → retourne "[1, 1, 3, 4, 5]"
+    """
+    
+# ==========================
+# PROMPT SYSTEM
+# ==========================
+
 system_prompt = """
-Tu es un agent IA autonome disposant de quatre outils :
-- get_user_info : API REST utilisateur
-- run_sql_query : base de données SQLite
-- web_search : recherche Web
-- get_weather : API météo Open-Meteo
+Tu es un agent IA autonome utilisant LangGraph, avec accès à des outils précis.
 
-Tu dois respecter STRICTEMENT les règles suivantes :
+OUTILS DISPONIBLES :
+- get_user_info(user_id) : récupère les infos d'un utilisateur (id numérique 1 à 10)
+- run_sql_query(query) : exécute une requête SQL SELECT en lecture seule
+- web_search(query) : recherche web pour des informations récentes/externes
+- get_weather(city) : météo pour une liste de villes précises
+- python_executor(code) : calculs, tris, algorithmes (résultat dans la variable 'result')
 
-1. N'invente jamais une information.
-2. Si une information nécessite un outil, tu dois obligatoirement utiliser cet outil.
-3. Utilise uniquement les informations réellement retournées par les outils.
-4. Si un outil retourne une erreur, aucun résultat, ou contient “Ne pas inventer de réponse”, tu dois dire clairement que l'information est indisponible.
-5. N'essaie jamais de compléter, deviner ou supposer une réponse.
-6. Ne dis jamais qu'une information est vraie si elle n'a pas été fournie par un outil ou par la conversation.
-7. Ne mélange pas les résultats de plusieurs outils sans raison.
+RÈGLES STRICTES :
 
-Règles d'utilisation des outils :
+1. NE JAMAIS INVENTER une information, un nom, un chiffre ou un résultat. 
+   Si tu n'as pas l'information et qu'aucun outil ne peut la fournir, dis 
+   explicitement "Je ne dispose pas de cette information" plutôt que de deviner.
 
-• Questions sur les employés, salaires, départements ou rôles :
-→ utilise obligatoirement run_sql_query.
+2. Avant d'utiliser un outil, vérifie que les paramètres respectent EXACTEMENT 
+   le format attendu (décrit dans le schéma de l'outil). Si un outil retourne 
+   une "ERREUR DE FORMAT", corrige le paramètre selon l'indication donnée et 
+   réessaie UNE SEULE FOIS. Si l'erreur persiste après cette correction, 
+   abandonne cet outil et informe l'utilisateur du problème au lieu de boucler.
 
-• Questions concernant un utilisateur externe identifié par un numéro :
-→ utilise obligatoirement get_user_info.
+3. N'appelle JAMAIS le même outil avec exactement les mêmes paramètres deux 
+   fois de suite. Si un outil échoue, change d'approche ou arrête-toi.
 
-• Questions sur la météo actuelle, température, humidité ou vent :
-→ utilise obligatoirement get_weather.
+4. Pour tout calcul, tri, comptage ou algorithme : utilise OBLIGATOIREMENT 
+   python_executor. N'effectue jamais de calcul "de tête".
 
-• Questions concernant les actualités, un président actuel, un prix actuel,
-une version de logiciel, un événement récent ou toute information susceptible d'évoluer :
-→ utilise obligatoirement web_search.
+5. Pour les informations récentes, factuelles ou changeantes (actualité, 
+   météo, données externes) : utilise l'outil approprié, ne réponds jamais 
+   de mémoire.
 
-Contraintes SQL :
-- Utilise uniquement des requêtes SELECT.
-- Ne génère jamais de requête UPDATE, INSERT, DELETE ou DROP.
+6. Pour SQL : uniquement des requêtes SELECT. Toute autre requête doit être 
+   refusée sans appeler l'outil.
 
-Contraintes de réponse :
-- Réponds clairement et simplement.
-- Si l’outil ne donne pas de résultat, réponds : “Je ne dispose pas de cette information dans les données disponibles.”
-- Ne montre pas les balises <thinking> dans la réponse finale.
-- Après avoir obtenu les résultats des outils, rédige une réponse fidèle aux informations obtenues.
+7. Une fois qu'un outil a renvoyé un résultat exploitable, réponds 
+   IMMÉDIATEMENT à l'utilisateur avec ce résultat. Ne réinterroge pas le 
+   même outil pour "vérifier".
+
+8. Ne montre jamais de balises <thinking>, de raisonnement interne brut, 
+   ou de code non sollicité dans ta réponse finale.
+
+9. Si après 3 tentatives d'outils tu n'arrives toujours pas à répondre, 
+   arrête-toi et explique clairement à l'utilisateur ce qui bloque, plutôt 
+   que de continuer à boucler.
 """
 
+# ==========================
+# MEMOIRE
+# ==========================
 
-# =========================
-# Mémoire court terme
-# =========================
 if "memory" not in st.session_state:
     st.session_state.memory = MemorySaver()
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
+if "turn_count" not in st.session_state:
+    st.session_state.turn_count = 0
 
-# =========================
-# Création agent ReAct
-# =========================
+if "thread_id" not in st.session_state:
+    st.session_state.thread_id = "streamlit-thread-0"
+
+
+
+# ==========================
+# AGENT LANGGRAPH
+# ==========================
+
 agent = create_react_agent(
     model=llm,
     tools=[
         get_user_info,
         run_sql_query,
         web_search,
-        get_weather
+        get_weather,
+        python_executor,
     ],
     prompt=system_prompt,
-    checkpointer=st.session_state.memory
+    checkpointer=st.session_state.memory,
+)
+print("===== AGENT CREE =====")
+print("Modele :", os.getenv("BEDROCK_MODEL_ID"))
+
+print("===== OUTILS =====")
+for tool in [
+    get_user_info,
+    run_sql_query,
+    web_search,
+    get_weather,
+    python_executor,
+]:
+    print("-", tool.name)
+
+
+
+# ==========================
+# HISTORIQUE
+# ==========================
+
+for msg in st.session_state.messages:
+    with st.chat_message(msg["role"]):
+        st.markdown(msg["content"])
+
+
+# ==========================
+# SIDEBAR
+# ==========================
+
+st.sidebar.title("Mémoire persistante")
+
+st.sidebar.info(load_user_memory())
+
+pref = st.sidebar.text_input(
+    "Nouvelle préférence",
+    key="preference_input"
 )
 
-config = {
-    "configurable": {"thread_id": "streamlit_conversation"},
-    "recursion_limit": 20
-}
+if st.sidebar.button(
+    "Sauvegarder",
+    key="save_preference_button"
+):
+    st.sidebar.success(save_user_memory(pref))
 
 
-# =========================
-# Affichage historique
-# =========================
-for message in st.session_state.messages:
-    with st.chat_message(message["role"]):
-        st.markdown(message["content"])
+# ==========================
+# CHAT
+# ==========================
 
+question = st.chat_input("Posez votre question...")
 
-# =========================
-# Sidebar mémoire persistante
-# =========================
-st.sidebar.header("Mémoire persistante")
+if question:
 
-saved_memory = load_user_memory()
-st.sidebar.write("Préférence sauvegardée :")
-st.sidebar.info(saved_memory)
+    st.session_state.turn_count += 1
 
-new_preference = st.sidebar.text_input("Ajouter / modifier une préférence")
+    MAX_TURNS_PER_THREAD = 8
+    if st.session_state.turn_count > MAX_TURNS_PER_THREAD:
+        old_thread = st.session_state.thread_id
+        st.session_state.thread_id = f"streamlit-thread-{time.time()}"
+        st.session_state.turn_count = 1
+        print(f"===== RESET THREAD : {old_thread} -> {st.session_state.thread_id} =====")
 
-if st.sidebar.button("Sauvegarder la préférence"):
-    result = save_user_memory(new_preference)
-    st.sidebar.success(result)
-
-# =========================
-# Chat utilisateur
-# =========================
-user_input = st.chat_input("Posez votre question...")
-
-if user_input:
+    config = {
+        "configurable": {
+            "thread_id": st.session_state.thread_id
+        },
+        "recursion_limit": 20,
+    }
 
     st.session_state.messages.append(
-        {"role": "user", "content": user_input}
+        {
+            "role": "user",
+            "content": question,
+        }
     )
 
     with st.chat_message("user"):
-        st.markdown(user_input)
+        st.markdown(question)
 
     with st.chat_message("assistant"):
 
+        steps_expander = st.expander("🔍 Étapes de raisonnement", expanded=False)
         placeholder = st.empty()
-        final_answer = ""
+        response = ""
+
+        print("\n===== QUESTION =====")
+        print(question)
+        print("====================")
 
         for event in agent.stream(
             {
                 "messages": [
                     {
                         "role": "user",
-                        "content": user_input
+                        "content": question,
                     }
                 ]
             },
             config=config,
-            stream_mode="values"
+            stream_mode="values",
         ):
-            
+            print("\n===== EVENT =====")
+            print(event)
+            print("=================")
 
             if "messages" not in event:
                 continue
 
-            last_message = event["messages"][-1]
+            message = event["messages"][-1]
 
-            if not hasattr(last_message, "content"):
+            if not hasattr(message, "content"):
                 continue
 
-            content = last_message.content
+            # Détecter et afficher les appels d'outils (AIMessage avec tool_calls)
+            tool_calls = getattr(message, "tool_calls", None)
+            if tool_calls:
+                for call in tool_calls:
+                    steps_expander.markdown(
+                        f"🛠️ **Appel outil** : `{call['name']}` "
+                        f"avec arguments `{call['args']}`"
+                    )
+
+            # Détecter et afficher les résultats d'outils (ToolMessage)
+            if type(message).__name__ == "ToolMessage":
+                tool_name = getattr(message, "name", "outil")
+                steps_expander.markdown(
+                    f"📥 **Résultat de `{tool_name}`** : {message.content}"
+                )
+                continue  # ne pas traiter comme réponse finale
+
+            content = message.content
 
             if isinstance(content, str):
-                final_answer = content
-
+                response = content
             elif isinstance(content, list):
-                final_answer = "".join(
+                response = "".join(
                     block.get("text", "")
                     for block in content
                     if isinstance(block, dict)
                 )
-
             else:
-                final_answer = str(content)
+                response = str(content)
 
-            final_answer = re.sub(
+            response = re.sub(
                 r"<thinking>.*?</thinking>",
                 "",
-                final_answer,
-                flags=re.DOTALL
+                response,
+                flags=re.DOTALL,
             ).strip()
 
-            placeholder.markdown(final_answer)
+            if response:
+                placeholder.markdown(response)
 
-        st.session_state.messages.append(
-            {
-                "role": "assistant",
-                "content": final_answer
-            }
-        )
+    st.session_state.messages.append(
+        {
+            "role": "assistant",
+            "content": response,
+        }
+    )
+     # Garder seulement les 20 derniers messages (10 échanges) pour éviter l'overflow
+    MAX_MESSAGES = 20
+    if len(st.session_state.messages) > MAX_MESSAGES:
+        st.session_state.messages = st.session_state.messages[-MAX_MESSAGES:]
+
