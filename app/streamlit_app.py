@@ -19,7 +19,8 @@ from langchain_core.tools import tool
 
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.prebuilt import create_react_agent
-
+from langchain_aws import BedrockEmbeddings
+from langchain_community.vectorstores import FAISS
 # ==========================
 # CACHE SIMPLE (TTL en mémoire)
 # ==========================
@@ -40,6 +41,36 @@ def get_from_cache(key: str):
 
 def set_in_cache(key: str, value: str):
     _tool_cache[key] = (value, time.time())
+
+
+
+
+# ==========================
+# INDEX RAG (FAISS)
+# ==========================
+
+bedrock_client = boto3.client(
+    service_name="bedrock-runtime",
+    region_name=os.getenv("AWS_BEDROCK_REGION", "us-east-1"),
+)
+
+embeddings = BedrockEmbeddings(
+    client=bedrock_client,
+    model_id="amazon.titan-embed-text-v1",
+)
+
+INDEX_DIR = "faiss_index"
+
+if os.path.exists(INDEX_DIR):
+    vectorstore = FAISS.load_local(
+        INDEX_DIR,
+        embeddings,
+        allow_dangerous_deserialization=True,
+    )
+    print("===== INDEX FAISS CHARGE =====")
+else:
+    vectorstore = None
+    print("===== INDEX FAISS INTROUVABLE =====")
 
 # ==========================
 # Chargement configuration
@@ -133,7 +164,13 @@ def load_user_memory():
 
     except Exception as e:
         return f"Erreur lecture : {e}"
-    
+
+class SearchDocsInput(BaseModel):
+    query: str = Field(
+        description="Question technique précise pour rechercher dans la documentation (datasheets, normes CEM, télécoms). Ex: 'tension nominale condensateur MKP', 'limites émissions CISPR 22'."
+    )
+
+
 # ==========================
 # SCHEMAS PYDANTIC
 # ==========================
@@ -372,23 +409,85 @@ python_globals = {
 def python_executor(code: str) -> str:
     """
     Génère et exécute du code Python de manière sécurisée dans un environnement sandbox.
-
-    Capacités :
-    - Calculs mathématiques (arithmétique, statistiques, conversions)
-    - Tri et manipulation de listes, dictionnaires, ensembles
-    - Algorithmes itératifs (boucles, comptages, recherches)
-    - Formatage et transformation de données
-
-    Contraintes :
-    - Seules les fonctions built-in autorisées sont accessibles (pas d'import de modules externes)
-    - Le résultat final DOIT être assigné à une variable nommée 'result'
-    - Les print() sont capturés et retournés si aucune variable 'result' n'est définie
-
-    Exemple d'utilisation :
-        code = "numbers = [3, 1, 4, 1, 5]; result = sorted(numbers)"
-        → retourne "[1, 1, 3, 4, 5]"
+    Le résultat final DOIT être assigné à une variable nommée 'result'.
     """
+    global python_globals
+
+    if "result" not in code:
+        return (
+            "ERREUR DE FORMAT : ton code ne contient pas de variable 'result'. "
+            "Réécris le code en assignant le résultat final à une variable nommée 'result'."
+        )
+
+    output = io.StringIO()
+
+    try:
+        python_globals.pop("result", None)
+
+        with contextlib.redirect_stdout(output):
+            exec(code, python_globals, python_globals)
+
+        if "result" in python_globals:
+            return str(python_globals["result"])
+
+        printed = output.getvalue().strip()
+        if printed:
+            return printed
+
+        return "Code Python exécuté avec succès, mais aucune variable 'result' trouvée."
+
+    except Exception as e:
+        return (
+            f"ERREUR D'EXÉCUTION PYTHON : {e}. "
+            "Corrige la syntaxe ou la logique du code et réessaie."
+        )
+
+
+# ==========================
+# RAG - SEARCH DOCS
+# ==========================
+
+@tool(args_schema=SearchDocsInput)
+def search_docs(query: str) -> str:
+    """
+    Recherche dans la documentation technique indexée :
+    datasheets de composants électroniques (condensateurs MKP, LM741,
+    NE555, LM158), normes CEM (EN 55032, CISPR 22), et télécoms (4G LTE).
+    Utilise cet outil pour toute question technique sur ces documents.
+    """
+
+    if vectorstore is None:
+        return (
+            "ERREUR : l'index documentaire n'est pas disponible. "
+            "Lancez d'abord app/index_docs.py pour indexer les documents."
+        )
+
+    if not query.strip():
+        return "ERREUR DE FORMAT : la requête est vide."
+
+    try:
+        # Recherche des 4 chunks les plus pertinents
+        docs = vectorstore.similarity_search(query, k=4)
+
+        if not docs:
+            return "Aucun document pertinent trouvé pour cette question."
+
+        result = ""
+        for i, doc in enumerate(docs, 1):
+            source = doc.metadata.get("source", "inconnu")
+            page = doc.metadata.get("page", "?")
+            filename = os.path.basename(source)
+            result += (
+                f"[Source {i} : {filename}, page {page}]\n"
+                f"{doc.page_content}\n\n"
+            )
+
+        return result[:2000]
+
+    except Exception as e:
+        return f"ERREUR RAG : {e}."
     
+
 # ==========================
 # PROMPT SYSTEM
 # ==========================
@@ -402,6 +501,7 @@ OUTILS DISPONIBLES :
 - web_search(query) : recherche web pour des informations récentes/externes
 - get_weather(city) : météo pour une liste de villes précises
 - python_executor(code) : calculs, tris, algorithmes (résultat dans la variable 'result')
+- search_docs(query) : recherche dans la documentation technique indexée (datasheets composants, normes CEM, télécoms 4G)
 
 RÈGLES STRICTES :
 
@@ -438,6 +538,9 @@ RÈGLES STRICTES :
 9. Si après 3 tentatives d'outils tu n'arrives toujours pas à répondre, 
    arrête-toi et explique clairement à l'utilisateur ce qui bloque, plutôt 
    que de continuer à boucler.
+
+10. Pour toute question technique sur des composants électroniques, normes CEM ou télécoms : utilise search_docs en priorité avant web_search.
+
 """
 
 # ==========================
@@ -470,6 +573,7 @@ agent = create_react_agent(
         web_search,
         get_weather,
         python_executor,
+        search_docs,
     ],
     prompt=system_prompt,
     checkpointer=st.session_state.memory,
@@ -484,6 +588,7 @@ for tool in [
     web_search,
     get_weather,
     python_executor,
+    search_docs,
 ]:
     print("-", tool.name)
 
