@@ -1,0 +1,130 @@
+import os
+import boto3
+from langchain_aws import ChatBedrock, BedrockEmbeddings
+from langchain_community.vectorstores import FAISS
+from langgraph.checkpoint.memory import MemorySaver
+from langgraph.prebuilt import create_react_agent
+
+from app.tools import (
+    get_user_info,
+    run_sql_query,
+    web_search,
+    get_weather,
+    python_executor,
+    create_search_docs_tool,
+)
+
+INDEX_DIR = "faiss_index"
+
+SYSTEM_PROMPT = """
+Tu es un agent IA autonome utilisant LangGraph, avec accès à des outils précis.
+
+OUTILS DISPONIBLES :
+- get_user_info(user_id) : récupère les infos d'un utilisateur (id numérique 1 à 10)
+- run_sql_query(query) : exécute une requête SQL SELECT en lecture seule
+- web_search(query) : recherche web pour des informations récentes/externes
+- get_weather(city) : météo pour une liste de villes précises
+- python_executor(code) : calculs, tris, algorithmes (résultat dans la variable 'result')
+- search_docs(query) : recherche dans la documentation technique indexée (datasheets composants, normes CEM, télécoms 4G)
+
+RÈGLES STRICTES :
+
+1. NE JAMAIS INVENTER une information, un nom, un chiffre ou un résultat.
+   Si tu n'as pas l'information et qu'aucun outil ne peut la fournir, dis
+   explicitement "Je ne dispose pas de cette information" plutôt que de deviner.
+
+2. Avant d'utiliser un outil, vérifie que les paramètres respectent EXACTEMENT
+   le format attendu. Si un outil retourne une "ERREUR DE FORMAT", corrige le
+   paramètre et réessaie UNE SEULE FOIS. Si l'erreur persiste, abandonne et
+   informe l'utilisateur.
+
+3. N'appelle JAMAIS le même outil avec exactement les mêmes paramètres deux
+   fois de suite. Si un outil échoue, change d'approche ou arrête-toi.
+
+4. Pour tout calcul, tri, comptage ou algorithme : utilise OBLIGATOIREMENT
+   python_executor. Pour les graphiques (FFT, Bode, spectres), génère le code
+   matplotlib avec result = 'graph'. numpy sous 'np', scipy.signal sous
+   'signal', matplotlib.pyplot sous 'plt'.
+
+5. Pour les informations récentes ou changeantes : utilise l'outil approprié,
+   ne réponds jamais de mémoire.
+
+6. Pour SQL : uniquement des requêtes SELECT.
+
+7. Une fois qu'un outil a renvoyé un résultat exploitable, réponds
+   IMMÉDIATEMENT. Ne réinterroge pas le même outil pour vérifier.
+
+8. Ne montre jamais de balises <thinking> ou de raisonnement interne brut.
+
+9. Si après 3 tentatives tu n'arrives pas à répondre, arrête-toi et explique
+   ce qui bloque.
+
+10. Pour toute question technique sur des composants électroniques, normes CEM
+    ou télécoms : utilise search_docs en priorité avant web_search.
+"""
+
+
+def init_llm():
+    """Initialise le modèle Bedrock."""
+    return ChatBedrock(
+        model_id=os.getenv("BEDROCK_MODEL_ID", "amazon.nova-lite-v1:0"),
+        credentials_profile_name=os.getenv("AWS_PROFILE"),
+        region_name=os.getenv("AWS_BEDROCK_REGION"),
+        model_kwargs={
+            "maxTokens": 400,
+            "temperature": 0.2,
+        },
+    )
+
+
+def init_vectorstore():
+    """Charge l'index FAISS existant."""
+    bedrock_client = boto3.client(
+        service_name="bedrock-runtime",
+        region_name=os.getenv("AWS_BEDROCK_REGION", "us-east-1"),
+    )
+    embeddings = BedrockEmbeddings(
+        client=bedrock_client,
+        model_id="amazon.titan-embed-text-v1",
+    )
+    if os.path.exists(INDEX_DIR):
+        vectorstore = FAISS.load_local(
+            INDEX_DIR,
+            embeddings,
+            allow_dangerous_deserialization=True,
+        )
+        print("===== INDEX FAISS CHARGE =====")
+        return vectorstore, embeddings
+    else:
+        print("===== INDEX FAISS INTROUVABLE =====")
+        return None, embeddings
+
+
+def create_agent(vectorstore, memory: MemorySaver):
+    """Crée l'agent LangGraph avec tous les outils."""
+    llm = init_llm()
+    search_docs = create_search_docs_tool(vectorstore)
+
+    tools = [
+        get_user_info,
+        run_sql_query,
+        web_search,
+        get_weather,
+        python_executor,
+        search_docs,
+    ]
+
+    agent = create_react_agent(
+        model=llm,
+        tools=tools,
+        prompt=SYSTEM_PROMPT,
+        checkpointer=memory,
+    )
+
+    print("===== AGENT CREE =====")
+    print("Modele :", os.getenv("BEDROCK_MODEL_ID"))
+    print("===== OUTILS =====")
+    for t in tools:
+        print("-", t.name)
+
+    return agent, tools
