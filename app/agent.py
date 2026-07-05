@@ -76,7 +76,12 @@ RÈGLES STRICTES :
     
     INTERDIT : répondre en anglais si la question est en arabe ou français.
     INTERDIT : mélanger les langues dans une même réponse.
-    Cette règle prime sur toutes les autres règles de formatage.   
+    Cette règle prime sur toutes les autres règles de formatage.
+12. CITATIONS RAG : Quand tu utilises search_docs, tu DOIS citer les sources 
+    dans ta réponse finale sous ce format : (Source: nom_fichier, p.X).
+    Exemple : "Le LM741 supporte une tension d'alimentation de ±18V 
+    (Source: lm741.pdf, p.3)."
+    Ne jamais présenter des informations issues de search_docs sans citation.
 """
 
 def bedrock_with_retry(llm, max_retries: int = 3, base_delay: float = 2.0):

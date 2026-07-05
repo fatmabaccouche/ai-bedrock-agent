@@ -5,25 +5,26 @@ from langchain_core.tools import tool
 
 class SearchDocsInput(BaseModel):
     query: str = Field(
-        description="Question technique précise pour rechercher dans la documentation (datasheets, normes CEM, télécoms). Ex: 'tension nominale condensateur MKP', 'limites émissions CISPR 22'."
+        description="Question technique précise pour rechercher dans la documentation."
     )
 
 
 def create_search_docs_tool(vectorstore):
-    """Crée l'outil search_docs avec le vectorstore injecté."""
+    """Crée l'outil search_docs avec citations explicites."""
 
     @tool(args_schema=SearchDocsInput)
     def search_docs(query: str) -> str:
         """
         Recherche dans la documentation technique indexée :
-        datasheets de composants électroniques (LM741, NE555, LM158),
-        normes CEM (EN 55032, CISPR 22), et télécoms (4G LTE).
-        Utilise cet outil pour toute question technique sur ces documents.
+        datasheets composants (LM741, NE555, LM158), normes CEM
+        (EN 55032, CISPR 22), télécoms (4G LTE).
+        Retourne les extraits pertinents avec leurs sources exactes.
+        Utilise TOUJOURS cet outil pour les questions techniques sur ces documents.
         """
         if vectorstore is None:
             return (
-                "ERREUR : l'index documentaire n'est pas disponible. "
-                "Lancez d'abord app/index_docs.py pour indexer les documents."
+                "ERREUR : index documentaire non disponible. "
+                "Lancez d'abord app/index_docs.py."
             )
 
         if not query.strip():
@@ -33,19 +34,28 @@ def create_search_docs_tool(vectorstore):
             docs = vectorstore.similarity_search(query, k=4)
 
             if not docs:
-                return "Aucun document pertinent trouvé pour cette question."
+                return "Aucun document pertinent trouvé."
 
-            result = ""
+            result = "EXTRAITS PERTINENTS TROUVES :\n\n"
             for i, doc in enumerate(docs, 1):
                 source = doc.metadata.get("source", "inconnu")
                 page = doc.metadata.get("page", "?")
                 filename = os.path.basename(source)
                 result += (
-                    f"[Source {i} : {filename}, page {page}]\n"
-                    f"{doc.page_content}\n\n"
+                    f"[EXTRAIT {i}]\n"
+                    f"Source : {filename}\n"
+                    f"Page : {page + 1}\n"
+                    f"Contenu : {doc.page_content}\n"
+                    f"{'─' * 40}\n\n"
                 )
 
-            return result[:2000]
+            result += (
+                "\nINSTRUCTION : Dans ta réponse finale, cite explicitement "
+                "les sources en indiquant (Source: nom_fichier, p.X) après "
+                "chaque information importante."
+            )
+
+            return result[:3000]
 
         except Exception as e:
             return f"ERREUR RAG : {e}."
