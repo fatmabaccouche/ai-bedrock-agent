@@ -16,6 +16,35 @@ def render_history():
                     unsafe_allow_html=True,
                 )
 
+def detect_language(text: str) -> str:
+    """Détecte la langue du texte."""
+    arabic_chars = sum(1 for c in text if '\u0600' <= c <= '\u06FF')
+    if arabic_chars > 2:
+        return "arabic"
+    
+    english_words = ["what", "how", "why", "when", "where", "who", 
+                     "is", "are", "the", "a", "an", "tell", "give",
+                     "show", "explain", "describe", "can", "could"]
+    text_lower = text.lower()
+    if any(word in text_lower.split() for word in english_words):
+        return "english"
+    
+    return "french"
+
+
+def inject_language_instruction(question: str) -> str:
+    """Injecte l'instruction de langue dans la question."""
+    lang = detect_language(question)
+    
+    if lang == "arabic":
+        prefix = "أجب على هذا السؤال باللغة العربية فقط:\n"
+    elif lang == "english":
+        prefix = "Answer this question in English only:\n"
+    else:
+        prefix = "Réponds à cette question en français uniquement:\n"
+    
+    return prefix + question
+
 
 def render_chat(agent, config: dict):
     """Affiche la zone de chat et gère les interactions."""
@@ -49,9 +78,12 @@ def render_chat(agent, config: dict):
 
         # Réinitialiser le graphique
         pt.last_graph_b64 = None
+        
+        enriched_question = inject_language_instruction(question)
 
         for event in agent.stream(
-            {"messages": [{"role": "user", "content": question}]},
+
+            {"messages": [{"role": "user", "content": enriched_question}]},
             config=config,
             stream_mode="values",
         ):

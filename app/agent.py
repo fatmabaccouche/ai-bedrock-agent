@@ -64,6 +64,19 @@ RÈGLES STRICTES :
 
 10. Pour toute question technique sur des composants électroniques, normes CEM
     ou télécoms : utilise search_docs en priorité avant web_search.
+
+11. LANGUE — REGLE ABSOLUE : 
+    Identifie la langue de la question AVANT de répondre.
+    Ta réponse DOIT être rédigée dans EXACTEMENT la même langue que la question.
+    
+    Exemples obligatoires :
+    - Question en arabe (تحتوي على حروف عربية) → réponse entière en arabe
+    - Question en anglais → response entirely in English
+    - Question en français → réponse entièrement en français
+    
+    INTERDIT : répondre en anglais si la question est en arabe ou français.
+    INTERDIT : mélanger les langues dans une même réponse.
+    Cette règle prime sur toutes les autres règles de formatage.   
 """
 
 def bedrock_with_retry(llm, max_retries: int = 3, base_delay: float = 2.0):
