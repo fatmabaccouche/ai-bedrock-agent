@@ -81,56 +81,60 @@ def render_chat(agent, config: dict):
         
         enriched_question = inject_language_instruction(question)
 
-        for event in agent.stream(
-
+        for event, metadata in agent.stream(
             {"messages": [{"role": "user", "content": enriched_question}]},
             config=config,
-            stream_mode="values",
+            stream_mode="messages",
         ):
-            if "messages" not in event:
-                continue
-
-            message = event["messages"][-1]
-
-            if not hasattr(message, "content"):
-                continue
-
             # Appels d'outils
-            tool_calls = getattr(message, "tool_calls", None)
-            if tool_calls:
-                for call in tool_calls:
+            if hasattr(event, "tool_calls") and event.tool_calls:
+                for call in event.tool_calls:
                     steps_expander.markdown(
                         f"🛠️ **Appel outil** : `{call['name']}` "
                         f"avec arguments `{call['args']}`"
                     )
 
             # Résultats d'outils
-            if type(message).__name__ == "ToolMessage":
-                tool_name = getattr(message, "name", "outil")
+            if type(event).__name__ == "ToolMessage":
+                tool_name = getattr(event, "name", "outil")
                 steps_expander.markdown(
-                    f"📥 **Résultat de `{tool_name}`** : {message.content}"
+                    f"📥 **Résultat de `{tool_name}`** : {event.content}"
                 )
                 continue
 
-            # Réponse finale
-            content = message.content
-            if isinstance(content, str):
-                response = content
-            elif isinstance(content, list):
-                response = "".join(
-                    block.get("text", "")
-                    for block in content
-                    if isinstance(block, dict)
-                )
-            else:
-                response = str(content)
+            # Streaming token par token
+            if hasattr(event, "content"):
+                content = event.content
 
-            response = re.sub(
-                r"<thinking>.*?</thinking>", "", response, flags=re.DOTALL
+                if isinstance(content, str) and content:
+                    response += content
+                elif isinstance(content, list):
+                    for block in content:
+                        if isinstance(block, dict):
+                            text = block.get("text", "")
+                            if text:
+                                response += text
+
+                clean_response = re.sub(
+                    r"<thinking>.*?</thinking>",
+                    "",
+                    response,
+                    flags=re.DOTALL,
+                ).strip()
+
+                if clean_response:
+                    placeholder.markdown(clean_response + "▌")
+
+        # Enlever le curseur à la fin
+        if response:
+            clean_response = re.sub(
+                r"<thinking>.*?</thinking>",
+                "",
+                response,
+                flags=re.DOTALL,
             ).strip()
-
-            if response:
-                placeholder.markdown(response)
+            placeholder.markdown(clean_response)
+            response = clean_response
 
         # Afficher le graphique si généré
         if pt.last_graph_b64:
