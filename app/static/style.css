@@ -1,0 +1,200 @@
+/* ==============================
+   FONTS & RESET
+============================== */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap');
+
+* {
+    font-family: 'Inter', sans-serif;
+}
+
+#MainMenu, footer, header {
+    visibility: hidden;
+}
+
+/* ==============================
+   FOND
+============================== */
+.stApp {
+    background-color: #f8f9fa;
+}
+
+/* ==============================
+   HEADER
+============================== */
+.agent-header {
+    background-color: #ffffff;
+    border-bottom: 1px solid #e9ecef;
+    padding: 20px 32px;
+    margin-bottom: 24px;
+}
+
+.agent-header h1 {
+    color: #212529 !important;
+    font-size: 22px !important;
+    font-weight: 600 !important;
+    margin: 0 !important;
+}
+
+.agent-header p {
+    color: #6c757d !important;
+    font-size: 13px !important;
+    margin: 4px 0 0 0 !important;
+}
+
+.agent-badge {
+    background-color: #f1f3f5;
+    color: #495057;
+    padding: 3px 10px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 500;
+    border: 1px solid #dee2e6;
+}
+
+/* ==============================
+   MESSAGES CHAT
+============================== */
+.stChatMessage {
+    background-color: #ffffff !important;
+    border: 1px solid #e9ecef !important;
+    border-radius: 8px !important;
+    padding: 16px !important;
+    margin-bottom: 8px !important;
+}
+
+.stChatMessage[data-testid="chat-message-user"] {
+    background-color: #f8f9fa !important;
+    border-color: #dee2e6 !important;
+}
+
+/* ==============================
+   INPUT CHAT
+============================== */
+.stChatInput {
+    background-color: #ffffff !important;
+    border: 1px solid #dee2e6 !important;
+    border-radius: 8px !important;
+    color: #212529 !important;
+}
+
+.stChatInput:focus {
+    border-color: #495057 !important;
+    box-shadow: 0 0 0 2px rgba(73, 80, 87, 0.1) !important;
+}
+
+/* ==============================
+   SIDEBAR
+============================== */
+[data-testid="stSidebar"] {
+    background-color: #ffffff !important;
+    border-right: 1px solid #e9ecef !important;
+}
+
+[data-testid="stSidebar"] .stButton button {
+    background-color: #212529 !important;
+    color: #ffffff !important;
+    border: none !important;
+    border-radius: 6px !important;
+    font-weight: 500 !important;
+    font-size: 13px !important;
+    padding: 8px 16px !important;
+}
+
+[data-testid="stSidebar"] .stButton button:hover {
+    background-color: #343a40 !important;
+}
+
+/* ==============================
+   EXPANDER
+============================== */
+.streamlit-expanderHeader {
+    background-color: #f8f9fa !important;
+    border: 1px solid #e9ecef !important;
+    border-radius: 6px !important;
+    color: #495057 !important;
+    font-size: 13px !important;
+    font-weight: 500 !important;
+}
+
+.streamlit-expanderContent {
+    background-color: #f8f9fa !important;
+    border: 1px solid #e9ecef !important;
+    border-top: none !important;
+    font-size: 12px !important;
+    font-family: 'Courier New', monospace !important;
+}
+
+/* ==============================
+   TEXTE
+============================== */
+.stMarkdown, p, span, label {
+    color: #212529 !important;
+}
+
+h1, h2, h3 {
+    color: #212529 !important;
+    font-weight: 600 !important;
+}
+
+/* ==============================
+   METRIC CARD
+============================== */
+.metric-card {
+    background-color: #f8f9fa;
+    border: 1px solid #e9ecef;
+    border-radius: 6px;
+    padding: 10px 14px;
+    margin: 6px 0;
+}
+
+.metric-label {
+    color: #6c757d;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    font-weight: 500;
+}
+
+.metric-value {
+    color: #212529;
+    font-size: 18px;
+    font-weight: 600;
+    margin-top: 2px;
+}
+
+/* ==============================
+   FILE UPLOADER
+============================== */
+[data-testid="stFileUploader"] {
+    background-color: #f8f9fa !important;
+    border: 1px dashed #ced4da !important;
+    border-radius: 6px !important;
+}
+
+/* ==============================
+   SCROLLBAR
+============================== */
+::-webkit-scrollbar {
+    width: 4px;
+}
+
+::-webkit-scrollbar-track {
+    background: #f8f9fa;
+}
+
+::-webkit-scrollbar-thumb {
+    background: #ced4da;
+    border-radius: 2px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: #adb5bd;
+}
+
+/* ==============================
+   INFO / SUCCESS / ERROR BOXES
+============================== */
+.stAlert {
+    border-radius: 6px !important;
+    font-size: 13px !important;
+}

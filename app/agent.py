@@ -1,9 +1,12 @@
 import os
 import boto3
+import time
+import logging
 from langchain_aws import ChatBedrock, BedrockEmbeddings
 from langchain_community.vectorstores import FAISS
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.prebuilt import create_react_agent
+from botocore.exceptions import ClientError
 
 from app.tools import (
     get_user_info,
@@ -63,10 +66,62 @@ RÈGLES STRICTES :
     ou télécoms : utilise search_docs en priorité avant web_search.
 """
 
+def bedrock_with_retry(llm, max_retries: int = 3, base_delay: float = 2.0):
+    """
+    Enveloppe le LLM avec un retry automatique en cas de throttling Bedrock (erreur 429).
+    Utilise un backoff exponentiel : 2s, 4s, 8s entre les tentatives.
+    """
+    from langchain_core.language_models import BaseChatModel
+    from langchain_core.messages import BaseMessage
+    from typing import List
+
+    original_generate = llm._generate
+
+    def generate_with_retry(messages, stop=None, run_manager=None, **kwargs):
+        for attempt in range(max_retries):
+            try:
+                return original_generate(messages, stop=stop, run_manager=run_manager, **kwargs)
+            except ClientError as e:
+                error_code = e.response["Error"]["Code"]
+                if error_code in ("ThrottlingException", "TooManyRequestsException"):
+                    if attempt < max_retries - 1:
+                        delay = base_delay * (2 ** attempt)
+                        logging.warning(
+                            f"Bedrock throttling (tentative {attempt + 1}/{max_retries}). "
+                            f"Attente {delay:.1f}s..."
+                        )
+                        time.sleep(delay)
+                    else:
+                        return original_generate.__func__(
+                            llm,
+                            messages,
+                            stop=stop,
+                            run_manager=run_manager,
+                            **kwargs
+                        )
+                else:
+                    raise
+            except Exception as e:
+                if "throttl" in str(e).lower() or "429" in str(e):
+                    if attempt < max_retries - 1:
+                        delay = base_delay * (2 ** attempt)
+                        logging.warning(
+                            f"Rate limit detecte (tentative {attempt + 1}/{max_retries}). "
+                            f"Attente {delay:.1f}s..."
+                        )
+                        time.sleep(delay)
+                    else:
+                        raise
+                else:
+                    raise
+
+    llm._generate = generate_with_retry
+    return llm
+
 
 def init_llm():
-    """Initialise le modèle Bedrock."""
-    return ChatBedrock(
+    """Initialise le modèle Bedrock avec retry automatique."""
+    llm = ChatBedrock(
         model_id=os.getenv("BEDROCK_MODEL_ID", "amazon.nova-lite-v1:0"),
         credentials_profile_name=os.getenv("AWS_PROFILE"),
         region_name=os.getenv("AWS_BEDROCK_REGION"),
@@ -75,6 +130,7 @@ def init_llm():
             "temperature": 0.2,
         },
     )
+    return bedrock_with_retry(llm, max_retries=3, base_delay=2.0)
 
 
 def init_vectorstore():
