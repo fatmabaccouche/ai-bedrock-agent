@@ -16,6 +16,7 @@ from app.tools import (
     python_executor,
     create_search_docs_tool,
     filter_designer,
+    cem_checker,
 )
 INDEX_DIR = "faiss_index"
 
@@ -32,6 +33,10 @@ OUTILS DISPONIBLES :
 - filter_designer(filter_type, design_method, order, cutoff_freq, sampling_freq) : 
   conçoit un filtre numerique (Butterworth, Chebyshev, Elliptique, Bessel) et trace 
   le diagramme de Bode (magnitude + phase). Utiliser pour toute demande de filtre.
+- cem_checker(emission_type, frequency_mhz, measured_level, equipment_class) :
+  verifie la conformite CEM selon EN 55032 / CISPR 22. Retourne CONFORME ou 
+  NON CONFORME avec la marge et un graphique. Types : 'conduite' ou 'rayonnee'.
+  Classes : 'A' (industriel) ou 'B' (residentiel).
 
 RÈGLES STRICTES :
 
@@ -90,7 +95,8 @@ RÈGLES STRICTES :
     filter_designer. Ne jamais calculer les coefficients manuellement.
     Types disponibles : lowpass, highpass, bandpass, bandstop.
     Methodes : butter, cheby1, ellip, bessel.
-"""
+14. Pour toute verification de conformite electromagnetique (CEM) : utilise 
+    OBLIGATOIREMENT cem_checker. Ne jamais estimer la conformite sans cet outil."""
 
 def bedrock_with_retry(llm, max_retries: int = 3, base_delay: float = 2.0):
     """
@@ -195,6 +201,7 @@ def create_agent(vectorstore, memory: MemorySaver):
         python_executor,
         search_docs,
         filter_designer,
+        cem_checker,
     ]
 
     agent = create_react_agent(

@@ -3,8 +3,6 @@ import streamlit as st
 from app.memory import save_user_memory, load_user_memory
 from app.rag_uploader import render_pdf_uploader
 
-<div class="stat-number">7</div>
-<div class="stat-label">Tools</div>
 
 def render_sidebar(memory_table, user_id: str, vectorstore, INDEX_DIR: str):
 
@@ -32,6 +30,7 @@ def render_sidebar(memory_table, user_id: str, vectorstore, INDEX_DIR: str):
         ("🐍", "Python", "NumPy · SciPy · Matplotlib"),
         ("📚", "RAG", "FAISS + Amazon Titan"),
         ("📡", "Filter Designer", "Butterworth · Chebyshev · Ellip"),
+        ("⚡", "CEM Checker", "EN 55032 · CISPR 22"),
     ]
 
     for icon, name, desc in tools:
@@ -98,7 +97,7 @@ def render_sidebar(memory_table, user_id: str, vectorstore, INDEX_DIR: str):
             <div class="stat-label">Msgs</div>
         </div>
         <div class="stat-box">
-            <div class="stat-number">6</div>
+            <div class="stat-number">8</div>
             <div class="stat-label">Tools</div>
         </div>
     </div>

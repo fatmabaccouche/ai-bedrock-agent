@@ -1,10 +1,11 @@
-from app.tools.api_tool import get_user_info
+﻿from app.tools.api_tool import get_user_info
 from app.tools.sql_tool import run_sql_query
 from app.tools.search_tool import web_search
 from app.tools.weather_tool import get_weather
 from app.tools.python_tool import python_executor
 from app.tools.rag_tool import create_search_docs_tool
 from app.tools.filter_tool import filter_designer
+from app.tools.cem_tool import cem_checker
 
 __all__ = [
     "get_user_info",
@@ -14,4 +15,5 @@ __all__ = [
     "python_executor",
     "create_search_docs_tool",
     "filter_designer",
+    "cem_checker",
 ]
