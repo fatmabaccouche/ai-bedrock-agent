@@ -37,7 +37,11 @@ OUTILS DISPONIBLES :
   verifie la conformite CEM selon EN 55032 / CISPR 22. Retourne CONFORME ou 
   NON CONFORME avec la marge et un graphique. Types : 'conduite' ou 'rayonnee'.
   Classes : 'A' (industriel) ou 'B' (residentiel).
-
+- search_docs(query, document_filter) : utilise document_filter='lm741.pdf' 
+  pour cibler un composant specifique, 'EN_55032_2012.pdf' pour les normes CEM.
+  Ne pas repeter la meme query — changer document_filter si la premiere 
+  recherche ne retourne pas le bon document.
+  
 RÈGLES STRICTES :
 
 1. NE JAMAIS INVENTER une information, un nom, un chiffre ou un résultat.
