@@ -1,200 +1,336 @@
-/* ==============================
-   FONTS & RESET
-============================== */
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&display=swap');
 
-* {
-    font-family: 'Inter', sans-serif;
-}
-
-#MainMenu, footer, header {
-    visibility: hidden;
-}
+* { font-family: 'Geist', 'Inter', sans-serif; box-sizing: border-box; margin: 0; padding: 0; }
+#MainMenu, footer, header { visibility: hidden; }
 
 /* ==============================
-   FOND
+   BASE
 ============================== */
 .stApp {
-    background-color: #f8f9fa;
+    background-color: #0a0a0a;
+    min-height: 100vh;
 }
 
 /* ==============================
    HEADER
 ============================== */
 .agent-header {
-    background-color: #ffffff;
-    border-bottom: 1px solid #e9ecef;
-    padding: 20px 32px;
-    margin-bottom: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 24px;
+    border-bottom: 1px solid #1a1a1a;
+    background: #0a0a0a;
+    position: sticky;
+    top: 0;
+    z-index: 100;
 }
 
-.agent-header h1 {
-    color: #212529 !important;
-    font-size: 22px !important;
-    font-weight: 600 !important;
-    margin: 0 !important;
+.agent-header-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
 }
 
-.agent-header p {
-    color: #6c757d !important;
-    font-size: 13px !important;
-    margin: 4px 0 0 0 !important;
+.agent-dot {
+    width: 8px;
+    height: 8px;
+    background: #22c55e;
+    border-radius: 50%;
+    box-shadow: 0 0 8px #22c55e;
+    animation: pulse 2s infinite;
 }
 
-.agent-badge {
-    background-color: #f1f3f5;
-    color: #495057;
-    padding: 3px 10px;
-    border-radius: 4px;
+@keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+}
+
+.agent-name {
+    color: #ffffff;
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.3px;
+}
+
+.agent-subtitle {
+    color: #404040;
+    font-size: 12px;
+    font-weight: 400;
+}
+
+.header-badges {
+    display: flex;
+    gap: 6px;
+}
+
+.header-badge {
+    background: #141414;
+    border: 1px solid #2a2a2a;
+    border-radius: 6px;
+    padding: 4px 10px;
     font-size: 11px;
+    color: #737373;
     font-weight: 500;
-    border: 1px solid #dee2e6;
+}
+
+.reset-btn {
+    background: #141414;
+    border: 1px solid #2a2a2a;
+    border-radius: 8px;
+    padding: 6px 14px;
+    font-size: 12px;
+    font-weight: 500;
+    color: #737373;
+    cursor: pointer;
+    transition: all 0.15s;
+}
+
+.reset-btn:hover {
+    border-color: #404040;
+    color: #ffffff;
 }
 
 /* ==============================
-   MESSAGES CHAT
+   MESSAGES
 ============================== */
-.stChatMessage {
-    background-color: #ffffff !important;
-    border: 1px solid #e9ecef !important;
-    border-radius: 8px !important;
-    padding: 16px !important;
-    margin-bottom: 8px !important;
+[data-testid="stChatMessage"] {
+    background: transparent !important;
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 20px 0 !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    border-bottom: 1px solid #141414 !important;
 }
 
-.stChatMessage[data-testid="chat-message-user"] {
-    background-color: #f8f9fa !important;
-    border-color: #dee2e6 !important;
+[data-testid="stChatMessage"] p {
+    color: #e5e5e5 !important;
+    font-size: 15px !important;
+    line-height: 1.7 !important;
+}
+
+[data-testid="stChatMessage"][data-testid*="user"] p {
+    color: #ffffff !important;
+    font-weight: 500 !important;
+}
+
+/* Avatar */
+[data-testid="stChatMessage"] [data-testid="chatAvatarIcon-user"] {
+    background: linear-gradient(135deg, #6366f1, #8b5cf6) !important;
+    border-radius: 8px !important;
+}
+
+[data-testid="stChatMessage"] [data-testid="chatAvatarIcon-assistant"] {
+    background: #141414 !important;
+    border: 1px solid #2a2a2a !important;
+    border-radius: 8px !important;
 }
 
 /* ==============================
-   INPUT CHAT
+   INPUT
 ============================== */
-.stChatInput {
-    background-color: #ffffff !important;
-    border: 1px solid #dee2e6 !important;
-    border-radius: 8px !important;
-    color: #212529 !important;
+[data-testid="stChatInput"] {
+    background: #141414 !important;
+    border: 1px solid #2a2a2a !important;
+    border-radius: 12px !important;
+    box-shadow: none !important;
 }
 
-.stChatInput:focus {
-    border-color: #495057 !important;
-    box-shadow: 0 0 0 2px rgba(73, 80, 87, 0.1) !important;
+[data-testid="stChatInput"]:focus-within {
+    border-color: #404040 !important;
+    box-shadow: 0 0 0 3px rgba(99,102,241,0.1) !important;
+}
+
+[data-testid="stChatInput"] textarea {
+    color: #e5e5e5 !important;
+    font-size: 15px !important;
+}
+
+[data-testid="stChatInput"] textarea::placeholder {
+    color: #404040 !important;
+}
+
+[data-testid="stChatInput"] button {
+    background: #6366f1 !important;
+    border-radius: 8px !important;
+    border: none !important;
 }
 
 /* ==============================
    SIDEBAR
 ============================== */
 [data-testid="stSidebar"] {
-    background-color: #ffffff !important;
-    border-right: 1px solid #e9ecef !important;
+    background: #0d0d0d !important;
+    border-right: 1px solid #1a1a1a !important;
 }
 
 [data-testid="stSidebar"] .stButton button {
-    background-color: #212529 !important;
-    color: #ffffff !important;
-    border: none !important;
-    border-radius: 6px !important;
+    background: #141414 !important;
+    color: #e5e5e5 !important;
+    border: 1px solid #2a2a2a !important;
+    border-radius: 8px !important;
     font-weight: 500 !important;
     font-size: 13px !important;
-    padding: 8px 16px !important;
+    width: 100% !important;
+    padding: 8px 12px !important;
+    transition: all 0.15s !important;
 }
 
 [data-testid="stSidebar"] .stButton button:hover {
-    background-color: #343a40 !important;
+    border-color: #404040 !important;
+    color: #ffffff !important;
+}
+
+/* ==============================
+   RESOURCE CARDS
+============================== */
+.resource-card {
+    background: #141414;
+    border: 1px solid #1f1f1f;
+    border-radius: 10px;
+    padding: 12px 14px;
+    margin: 6px 0;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    transition: all 0.15s;
+}
+
+.resource-card:hover {
+    border-color: #2a2a2a;
+    background: #1a1a1a;
+}
+
+.resource-icon {
+    width: 32px;
+    height: 32px;
+    background: #1f1f1f;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    flex-shrink: 0;
+}
+
+.resource-title {
+    color: #e5e5e5;
+    font-size: 13px;
+    font-weight: 500;
+}
+
+.resource-desc {
+    color: #525252;
+    font-size: 11px;
+    margin-top: 1px;
+}
+
+/* ==============================
+   SECTION TITLES
+============================== */
+.sidebar-section-title {
+    color: #404040;
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    margin: 20px 0 8px 4px;
+}
+
+/* ==============================
+   STATS
+============================== */
+.stats-row {
+    display: flex;
+    gap: 8px;
+    margin: 8px 0;
+}
+
+.stat-box {
+    flex: 1;
+    background: #141414;
+    border: 1px solid #1f1f1f;
+    border-radius: 10px;
+    padding: 10px 12px;
+    text-align: center;
+}
+
+.stat-number {
+    color: #6366f1;
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.5px;
+}
+
+.stat-label {
+    color: #404040;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    margin-top: 2px;
+}
+
+/* ==============================
+   SUGGESTED QUESTIONS
+============================== */
+.suggestions-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 24px 0 16px;
+}
+
+.suggestion-pill {
+    background: #141414;
+    border: 1px solid #2a2a2a;
+    border-radius: 24px;
+    padding: 8px 16px;
+    font-size: 13px;
+    color: #a3a3a3;
+    cursor: pointer;
+    transition: all 0.15s;
+    white-space: nowrap;
+}
+
+.suggestion-pill:hover {
+    border-color: #6366f1;
+    color: #e5e5e5;
+    background: #1a1a1a;
 }
 
 /* ==============================
    EXPANDER
 ============================== */
 .streamlit-expanderHeader {
-    background-color: #f8f9fa !important;
-    border: 1px solid #e9ecef !important;
-    border-radius: 6px !important;
-    color: #495057 !important;
-    font-size: 13px !important;
+    background: #141414 !important;
+    border: 1px solid #2a2a2a !important;
+    border-radius: 8px !important;
+    color: #525252 !important;
+    font-size: 12px !important;
     font-weight: 500 !important;
 }
 
 .streamlit-expanderContent {
-    background-color: #f8f9fa !important;
-    border: 1px solid #e9ecef !important;
-    border-top: none !important;
+    background: #0d0d0d !important;
+    border: 1px solid #1f1f1f !important;
+    border-radius: 0 0 8px 8px !important;
     font-size: 12px !important;
-    font-family: 'Courier New', monospace !important;
-}
-
-/* ==============================
-   TEXTE
-============================== */
-.stMarkdown, p, span, label {
-    color: #212529 !important;
-}
-
-h1, h2, h3 {
-    color: #212529 !important;
-    font-weight: 600 !important;
-}
-
-/* ==============================
-   METRIC CARD
-============================== */
-.metric-card {
-    background-color: #f8f9fa;
-    border: 1px solid #e9ecef;
-    border-radius: 6px;
-    padding: 10px 14px;
-    margin: 6px 0;
-}
-
-.metric-label {
-    color: #6c757d;
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: 0.8px;
-    font-weight: 500;
-}
-
-.metric-value {
-    color: #212529;
-    font-size: 18px;
-    font-weight: 600;
-    margin-top: 2px;
-}
-
-/* ==============================
-   FILE UPLOADER
-============================== */
-[data-testid="stFileUploader"] {
-    background-color: #f8f9fa !important;
-    border: 1px dashed #ced4da !important;
-    border-radius: 6px !important;
+    color: #525252 !important;
+    font-family: 'Geist Mono', monospace !important;
 }
 
 /* ==============================
    SCROLLBAR
 ============================== */
-::-webkit-scrollbar {
-    width: 4px;
-}
-
-::-webkit-scrollbar-track {
-    background: #f8f9fa;
-}
-
-::-webkit-scrollbar-thumb {
-    background: #ced4da;
-    border-radius: 2px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-    background: #adb5bd;
-}
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #2a2a2a; border-radius: 2px; }
+::-webkit-scrollbar-thumb:hover { background: #404040; }
 
 /* ==============================
-   INFO / SUCCESS / ERROR BOXES
+   GENERAL TEXT
 ============================== */
-.stAlert {
-    border-radius: 6px !important;
-    font-size: 13px !important;
-}
+.stMarkdown p { color: #a3a3a3 !important; font-size: 14px !important; }
+h1, h2, h3 { color: #e5e5e5 !important; }
+label { color: #737373 !important; }

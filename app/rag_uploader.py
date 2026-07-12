@@ -12,7 +12,7 @@ def render_pdf_uploader(vectorstore, INDEX_DIR: str):
     """
 
     st.sidebar.markdown("---")
-    st.sidebar.title("📄 Ajouter un document")
+    st.sidebar.title("Ajouter un document")
 
     uploaded_file = st.sidebar.file_uploader(
         "Uploadez un PDF",
@@ -23,13 +23,13 @@ def render_pdf_uploader(vectorstore, INDEX_DIR: str):
     if uploaded_file is None:
         return
 
-    if not st.sidebar.button("📥 Indexer ce document", key="index_pdf_button"):
+    if not st.sidebar.button("Indexer ce document", key="index_pdf_button"):
         return
 
     with st.sidebar.status("Indexation en cours...", expanded=True) as status:
         try:
             # Lecture du PDF
-            st.sidebar.write("📖 Lecture du PDF...")
+            st.sidebar.write("Lecture du PDF...")
             reader = PdfReader(uploaded_file)
             pages = []
 
@@ -45,27 +45,27 @@ def render_pdf_uploader(vectorstore, INDEX_DIR: str):
                     ))
 
             if not pages:
-                st.sidebar.error("❌ Aucun texte extractible dans ce PDF.")
-                status.update(label="❌ Échec", state="error")
+                st.sidebar.error(" Aucun texte extractible dans ce PDF.")
+                status.update(label=" Échec", state="error")
                 return
 
             st.sidebar.write(f"✅ {len(pages)} pages lues.")
 
             # Découpage en chunks
-            st.sidebar.write("✂️ Découpage en chunks...")
+            st.sidebar.write("Découpage en chunks...")
             splitter = RecursiveCharacterTextSplitter(
                 chunk_size=1000,
                 chunk_overlap=200,
             )
             chunks = splitter.split_documents(pages)
-            st.sidebar.write(f"✅ {len(chunks)} chunks créés.")
+            st.sidebar.write(f" {len(chunks)} chunks créés.")
 
             # Ajout à l'index FAISS existant
             st.sidebar.write("🔢 Calcul des embeddings...")
 
             if vectorstore is None:
-                st.sidebar.error("❌ Index FAISS non disponible.")
-                status.update(label="❌ Échec", state="error")
+                st.sidebar.error(" Index FAISS non disponible.")
+                status.update(label="Échec", state="error")
                 return
 
             vectorstore.add_documents(chunks)
@@ -74,12 +74,12 @@ def render_pdf_uploader(vectorstore, INDEX_DIR: str):
             # Mettre à jour le vectorstore en session
             st.session_state.vectorstore = vectorstore
 
-            status.update(label="✅ Document indexé !", state="complete")
+            status.update(label="Document indexé !", state="complete")
             st.sidebar.success(
-                f"✅ '{uploaded_file.name}' ajouté avec succès "
+                f" '{uploaded_file.name}' ajouté avec succès "
                 f"({len(chunks)} chunks indexés)."
             )
 
         except Exception as e:
-            status.update(label="❌ Erreur", state="error")
+            status.update(label="Erreur", state="error")
             st.sidebar.error(f"Erreur lors de l'indexation : {e}")

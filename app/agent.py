@@ -15,8 +15,8 @@ from app.tools import (
     get_weather,
     python_executor,
     create_search_docs_tool,
+    filter_designer,
 )
-
 INDEX_DIR = "faiss_index"
 
 SYSTEM_PROMPT = """
@@ -29,6 +29,9 @@ OUTILS DISPONIBLES :
 - get_weather(city) : météo pour une liste de villes précises
 - python_executor(code) : calculs, tris, algorithmes (résultat dans la variable 'result')
 - search_docs(query) : recherche dans la documentation technique indexée (datasheets composants, normes CEM, télécoms 4G)
+- filter_designer(filter_type, design_method, order, cutoff_freq, sampling_freq) : 
+  conçoit un filtre numerique (Butterworth, Chebyshev, Elliptique, Bessel) et trace 
+  le diagramme de Bode (magnitude + phase). Utiliser pour toute demande de filtre.
 
 RÈGLES STRICTES :
 
@@ -82,6 +85,11 @@ RÈGLES STRICTES :
     Exemple : "Le LM741 supporte une tension d'alimentation de ±18V 
     (Source: lm741.pdf, p.3)."
     Ne jamais présenter des informations issues de search_docs sans citation.
+
+13. Pour toute demande de conception de filtre numerique : utilise OBLIGATOIREMENT 
+    filter_designer. Ne jamais calculer les coefficients manuellement.
+    Types disponibles : lowpass, highpass, bandpass, bandstop.
+    Methodes : butter, cheby1, ellip, bessel.
 """
 
 def bedrock_with_retry(llm, max_retries: int = 3, base_delay: float = 2.0):
@@ -186,6 +194,7 @@ def create_agent(vectorstore, memory: MemorySaver):
         get_weather,
         python_executor,
         search_docs,
+        filter_designer,
     ]
 
     agent = create_react_agent(
