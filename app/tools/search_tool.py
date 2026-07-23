@@ -48,8 +48,10 @@ def web_search(query: str) -> str:
     try:
         results = list(DDGS().text(query, max_results=3))
         if results:
-            text = "".join(
-                f"Titre : {r.get('title')}\nRésumé : {r.get('body')}\nLien : {r.get('href')}\n\n"
+            # Format neutre (pas de labels repetes type "Titre:/Resume:/Lien:")
+            # pour laisser le LLM synthetiser au lieu de reproduire une liste.
+            text = "\n\n".join(
+                f"{r.get('title')} ({r.get('href')}) : {r.get('body')}"
                 for r in results
             )
             result = text[:1500]
@@ -60,8 +62,8 @@ def web_search(query: str) -> str:
 
     try:
         response = tavily_client.search(query=query, max_results=3, search_depth="basic")
-        text = "".join(
-            f"Titre : {r['title']}\nRésumé : {r['content']}\nLien : {r['url']}\n\n"
+        text = "\n\n".join(
+            f"{r['title']} ({r['url']}) : {r['content']}"
             for r in response["results"]
         )
         result = text[:1500]

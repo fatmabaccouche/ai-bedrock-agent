@@ -17,12 +17,16 @@ def init_dynamodb():
 
 def save_user_memory(table, user_id: str, preference: str) -> str:
     try:
-        table.put_item(
-            Item={
-                "user_id": user_id,
-                "preference": preference,
-                "updated_at": datetime.now().isoformat(),
-            }
+        # update_item (et non put_item) pour ne pas ecraser les autres
+        # attributs de l'item (ex: password_hash/salt d'un compte utilisateur
+        # partageant la meme table AgentUserMemory).
+        table.update_item(
+            Key={"user_id": user_id},
+            UpdateExpression="SET preference = :p, updated_at = :now",
+            ExpressionAttributeValues={
+                ":p": preference,
+                ":now": datetime.now().isoformat(),
+            },
         )
         return "Préférence sauvegardée."
     except Exception as e:
@@ -33,7 +37,10 @@ def load_user_memory(table, user_id: str) -> str:
     try:
         response = table.get_item(Key={"user_id": user_id})
         item = response.get("Item")
-        if not item:
+        # item peut exister sans "preference" : un compte cree via
+        # register_user (app/auth.py) partage cette meme table mais n'a
+        # jamais appele save_user_memory.
+        if not item or "preference" not in item:
             return "Aucune préférence."
         return item["preference"]
     except Exception as e:

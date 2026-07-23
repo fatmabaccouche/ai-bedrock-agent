@@ -1,13 +1,11 @@
 import os
 import boto3
+from botocore.config import Config
 from dotenv import load_dotenv
 from langchain_community.document_loaders import PyPDFDirectoryLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_community.vectorstores import FAISS
 from langchain_aws import BedrockEmbeddings
-
-from langchain_aws import BedrockEmbeddings
-from langchain_community.vectorstores import FAISS
 
 load_dotenv()
 
@@ -17,6 +15,11 @@ INDEX_DIR = "faiss_index"
 bedrock_client = boto3.client(
     service_name="bedrock-runtime",
     region_name=os.getenv("AWS_BEDROCK_REGION", "us-east-1"),
+    config=Config(
+        read_timeout=120,
+        connect_timeout=30,
+        retries={"max_attempts": 8, "mode": "adaptive"},
+    ),
 )
 
 embeddings = BedrockEmbeddings(

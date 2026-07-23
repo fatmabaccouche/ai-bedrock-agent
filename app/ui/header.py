@@ -1,23 +1,19 @@
 import streamlit as st
+from app.ui.icons import icon_img
 
 
 def render_header():
-    st.markdown("""
+    st.markdown(f"""
     <div class="agent-header">
         <div class="agent-header-left">
-            <div class="agent-dot"></div>
+            <div class="agent-avatar">{icon_img("robot.png", size=28)}</div>
             <div>
                 <div class="agent-name">Agent IA Autonome</div>
                 <div class="agent-subtitle">AWS Bedrock · LangGraph · RAG</div>
             </div>
         </div>
-        <div class="header-badges">
-            <span class="header-badge">Nova Lite</span>
-            <span class="header-badge">6 tools</span>
-            <span class="header-badge">FAISS RAG</span>
-        </div>
         <button class="reset-btn" onclick="window.location.reload()">
-            Reset
+            RESET CHAT
         </button>
     </div>
     """, unsafe_allow_html=True)
