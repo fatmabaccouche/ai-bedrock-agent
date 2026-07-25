@@ -23,6 +23,7 @@ from app.tools import (
     modulation_simulator,
     rf_link_budget,
     create_sensor_analyzer_tool,
+    create_live_sensor_reading_tool,
 )
 INDEX_DIR = "faiss_index"
 
@@ -88,11 +89,29 @@ OUTILS DISPONIBLES :
   distance_km, rx_sensitivity_dbm, other_losses_db) : calcule le bilan de
   liaison RF complet (FSPL, puissance recue, marge) et trace la puissance
   recue vs distance. Utiliser pour tout calcul de bilan de liaison ou de portee.
-- sensor_data_analyzer(analysis_type, column, sampling_rate_hz) : analyse le
-  CSV de capteurs uploade par l'utilisateur dans la sidebar. analysis_type :
-  'summary' (statistiques), 'anomalies' (detection z-score), ou 'fft' (analyse
-  frequentielle). Si aucun CSV n'a ete uploade, l'outil renvoie une erreur —
-  demande alors a l'utilisateur d'en uploader un.
+- sensor_data_analyzer(analysis_type, column, sampling_rate_hz, unit) : analyse
+  le CSV de capteurs uploade par l'utilisateur dans la sidebar. analysis_type :
+  'summary' (statistiques), 'anomalies' (detection z-score), 'fft' (analyse
+  frequentielle), ou 'trend' (detection de derive/tendance progressive par
+  regression lineaire — utile pour un capteur qui se degrade lentement, par
+  opposition aux pics ponctuels de 'anomalies'). Pour 'anomalies'/'fft'/'trend' :
+  si column est vide et que le CSV contient plusieurs colonnes numeriques
+  (plusieurs capteurs), toutes sont analysees separement avec un graphique
+  commun. Si aucun CSV n'a ete uploade, l'outil renvoie une erreur — demande
+  alors a l'utilisateur d'en uploader un. Quand des anomalies ou une tendance
+  significative sont detectees, l'outil ajoute automatiquement des causes
+  probables et verifications suggerees (logique deterministe, pas inventee).
+- live_sensor_reading(port, baudrate, n_samples, unit, confirmed) : lit des
+  donnees en direct depuis un capteur physique connecte en port serie (ex:
+  Arduino, module USB). Fonctionne en 2 appels obligatoires : le premier
+  (confirmed=False, valeur par defaut) ne lit rien, il decrit la demande et
+  exige une confirmation humaine. Le second appel (confirmed=True) n'est
+  autorise QUE si l'utilisateur a explicitement confirme dans son message
+  precedent — ne jamais passer confirmed=True de ta propre initiative. Sans
+  port serie reel disponible, bascule automatiquement en mode simulation
+  (donnees synthetiques clairement etiquetees comme telles). Le resultat est
+  ensuite automatiquement analyse (statistiques, anomalies, causes) comme un
+  CSV uploade.
 
 RÈGLES STRICTES :
 
@@ -163,9 +182,51 @@ RÈGLES STRICTES :
     calculer un FSPL ou une puissance recue manuellement.
 
 17. Pour toute analyse de donnees de capteurs (CSV uploade) : utilise
-    OBLIGATOIREMENT sensor_data_analyzer. Si l'outil signale qu'aucun CSV
-    n'est disponible, informe l'utilisateur qu'il doit d'abord en uploader
-    un dans la sidebar — n'invente jamais de donnees a sa place.
+    OBLIGATOIREMENT sensor_data_analyzer DES LE PREMIER TOUR, meme si
+    l'utilisateur n'a precise ni analysis_type ni column. N'affirme JAMAIS
+    par toi-meme qu'aucun CSV n'est disponible sans avoir reellement
+    appele l'outil : seul le message d'erreur renvoye par l'outil fait foi.
+
+    CHOIX DU MODE — des mots-cles explicites dans la demande PRIMENT
+    TOUJOURS sur le mode par defaut 'summary' decrit plus bas :
+    - "tendance", "derive", "degrade"/"degradation", "evolue"/"evolution
+      dans le temps" -> analysis_type='trend'.
+    - "anomalie(s)", "valeur(s) aberrante(s)", "pic(s)" -> analysis_type='anomalies'.
+    - "frequence(s)", "FFT", "spectre" -> analysis_type='fft'.
+    - "tous les capteurs", "chaque capteur", "plusieurs capteurs" (sans
+      autre mot-cle d'analyse precis) -> appelle IMMEDIATEMENT
+      sensor_data_analyzer(analysis_type='anomalies', column='') — JAMAIS
+      analysis_type='summary' dans ce cas, car summary ne genere aucun
+      graphique alors que la demande porte explicitement sur plusieurs
+      capteurs a la fois. Exemple de comportement attendu :
+        Utilisateur : "Analyse tous les capteurs de ce fichier"
+        Toi : [appelle sensor_data_analyzer(analysis_type='anomalies', column='')]
+              puis presente les statistiques ET confirme le graphique
+              multi-capteurs obtenu (jamais analysis_type='summary' ici).
+    Verifie TOUJOURS ces mots-cles en premier avant d'envisager le mode par
+    defaut ci-dessous — "analyse la tendance de ce capteur" ou "analyse
+    tous les capteurs de ce fichier" ne sont PAS des demandes generiques
+    malgre leur ressemblance de surface avec l'exemple generique plus bas.
+
+    REGLE STRICTE — NE JAMAIS DEMANDER DE PRECISION AVANT LE PREMIER APPEL :
+    si la demande est VRAIMENT generique, sans aucun des mots-cles
+    ci-dessus (ex: "analyse les donnees de ce capteur", "que peux-tu me
+    dire sur ce capteur", "regarde ce CSV"), appelle l'outil IMMEDIATEMENT
+    avec analysis_type='summary' (ce mode ne requiert AUCUNE colonne) — ne
+    pose AUCUNE question a l'utilisateur avant cet appel. Exemple de
+    comportement attendu :
+      Utilisateur : "Analyse les donnees de ce capteur"
+      Toi : [appelle sensor_data_analyzer(analysis_type='summary')]
+            puis presente le resume obtenu, et proposes ENSUITE
+            'anomalies', 'fft' ou 'trend' comme approfondissement si pertinent.
+    Demander le type d'analyse AVANT tout appel d'outil est INTERDIT :
+    l'outil 'summary' donne toujours un premier resultat exploitable
+    immediatement, il n'y a jamais besoin d'attendre une clarification
+    pour ce premier appel.
+
+    Si l'outil signale qu'aucun CSV n'est disponible, informe alors
+    l'utilisateur qu'il doit d'abord en uploader un dans la sidebar —
+    n'invente jamais de donnees a sa place.
 
 18. RAPIDITE : pour une salutation, une question simple ou une question ne
     necessitant aucun outil (ou un seul outil evident), reponds directement
@@ -273,6 +334,14 @@ RÈGLES STRICTES :
       une mesure en temps reel (mots comme 'connecte-toi a l'instrument',
       'lance une mesure sur l'analyseur', 'pilote l'appareil'), jamais sur
       une simple mention du mot 'sweep' seul.
+
+25. Pour une lecture en direct d'un capteur physique connecte en serie,
+    utilise live_sensor_reading. NE JAMAIS marquer confirmed=True sans
+    confirmation explicite de l'utilisateur dans son message. Si aucun port
+    n'est disponible, proposer le mode simulation en l'annoncant clairement
+    comme tel. Pour l'analyse d'un CSV deja disponible (uploade dans la
+    sidebar), continuer a utiliser sensor_data_analyzer normalement, jamais
+    live_sensor_reading pour ce cas.
 
 EXPERTISE DOMAINE ELECTRONIQUE/COMMUNICATION :
 
@@ -511,9 +580,9 @@ def create_agent(vectorstore, memory: MemorySaver, sensor_data: dict = None):
     """Crée l'agent LangGraph avec tous les outils."""
     llm = init_llm()
     search_docs = create_search_docs_tool(vectorstore)
-    sensor_data_analyzer = create_sensor_analyzer_tool(
-        sensor_data if sensor_data is not None else {}
-    )
+    sensor_data_container = sensor_data if sensor_data is not None else {}
+    sensor_data_analyzer = create_sensor_analyzer_tool(sensor_data_container)
+    live_sensor_reading = create_live_sensor_reading_tool(sensor_data_container)
 
     tools = [
         get_user_info,
@@ -530,6 +599,7 @@ def create_agent(vectorstore, memory: MemorySaver, sensor_data: dict = None):
         modulation_simulator,
         rf_link_budget,
         sensor_data_analyzer,
+        live_sensor_reading,
     ]
 
     agent = create_react_agent(

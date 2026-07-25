@@ -10,6 +10,7 @@ from app.tools.cem_instrument_tool import scpi_sweep_request
 from app.tools.modulation_tool import modulation_simulator
 from app.tools.rf_link_tool import rf_link_budget
 from app.tools.sensor_tool import create_sensor_analyzer_tool
+from app.tools.sensor_instrument_tool import create_live_sensor_reading_tool
 
 __all__ = [
     "get_user_info",
@@ -26,4 +27,5 @@ __all__ = [
     "modulation_simulator",
     "rf_link_budget",
     "create_sensor_analyzer_tool",
+    "create_live_sensor_reading_tool",
 ]
