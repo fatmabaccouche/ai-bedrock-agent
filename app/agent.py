@@ -18,6 +18,8 @@ from app.tools import (
     filter_designer,
     cem_checker,
     cem_sweep_checker,
+    etude_compatibilite,
+    scpi_sweep_request,
     modulation_simulator,
     rf_link_budget,
     create_sensor_analyzer_tool,
@@ -55,6 +57,25 @@ OUTILS DISPONIBLES :
   verdict global CONFORME/NON CONFORME avec le nombre de points en echec et
   un graphique du balayage complet. Utiliser des que l'utilisateur fournit
   ou mentionne plusieurs mesures CEM (un CSV), plutot que cem_checker.
+- etude_compatibilite(csv_content, equipment_class, standard) : etude de
+  compatibilite CEM complete a partir d'un CSV melangeant mesures conduites
+  ET rayonnees (colonnes emission_type, frequency_mhz, measured_level).
+  Retourne un verdict global ET une solution corrective suggeree pour
+  chaque point non conforme (determinee par code, jamais inventee). Utiliser
+  pour une etude complete avec demande de solutions, plutot que cem_checker
+  ou cem_sweep_checker seuls.
+- scpi_sweep_request(instrument_address, freq_start_mhz, freq_stop_mhz,
+  n_points, emission_type, equipment_class, confirmed) : pilote un
+  instrument de mesure CEM (analyseur/recepteur EMI) via SCPI pour lancer
+  un balayage automatise. Fonctionne en 2 appels obligatoires : le premier
+  (confirmed=False, valeur par defaut) ne fait AUCUNE mesure, il decrit la
+  demande et exige une confirmation humaine. Le second appel
+  (confirmed=True) n'est autorise QUE si l'utilisateur a explicitement
+  confirme dans son message precedent — ne jamais passer confirmed=True
+  de ta propre initiative. Sans adresse d'instrument reelle disponible,
+  bascule automatiquement en mode simulation (donnees synthetiques
+  clairement etiquetees comme telles, jamais confondues avec une mesure
+  reelle).
 - search_docs(query, document_filter) : utilise document_filter='lm741.pdf'
   pour cibler un composant specifique, 'EN_55032_2012.pdf' pour les normes CEM.
   Ne pas repeter la meme query — changer document_filter si la premiere
@@ -230,6 +251,28 @@ RÈGLES STRICTES :
 
 21. Si l'utilisateur fournit ou mentionne un fichier CSV de plusieurs
     mesures CEM, utilise cem_sweep_checker plutot que cem_checker.
+
+22. Pour toute demande de connexion a un instrument de mesure physique ou
+    de lancement d'une mesure CEM automatisee, utilise scpi_sweep_request.
+    NE JAMAIS marquer confirmed=True toi-meme sans que l'utilisateur ait
+    explicitement confirme dans son message. Si aucune adresse d'instrument
+    n'est fournie ou disponible, propose le mode simulation en l'annoncant
+    clairement comme tel.
+
+23. Pour une etude de compatibilite complete couvrant plusieurs mesures
+    avec demande de solutions, utilise etude_compatibilite plutot que
+    cem_checker ou cem_sweep_checker seuls.
+
+24. DISTINCTION SWEEP CEM :
+    - Si l'utilisateur fournit ou colle des donnees CSV directement dans
+      son message (mesures deja disponibles), utilise TOUJOURS
+      cem_sweep_checker (ou etude_compatibilite si plusieurs types de
+      mesures) — jamais scpi_sweep_request dans ce cas.
+    - Utilise scpi_sweep_request UNIQUEMENT si l'utilisateur demande
+      explicitement de se connecter a un instrument physique ou de lancer
+      une mesure en temps reel (mots comme 'connecte-toi a l'instrument',
+      'lance une mesure sur l'analyseur', 'pilote l'appareil'), jamais sur
+      une simple mention du mot 'sweep' seul.
 
 EXPERTISE DOMAINE ELECTRONIQUE/COMMUNICATION :
 
@@ -482,6 +525,8 @@ def create_agent(vectorstore, memory: MemorySaver, sensor_data: dict = None):
         filter_designer,
         cem_checker,
         cem_sweep_checker,
+        etude_compatibilite,
+        scpi_sweep_request,
         modulation_simulator,
         rf_link_budget,
         sensor_data_analyzer,

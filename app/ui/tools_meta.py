@@ -16,6 +16,8 @@ ELECTRONICS_TOOLS = [
     ("modulation.png", "Modulation Simulator", "ASK · FSK · BPSK · QPSK"),
     ("link_budget.png", "Link Budget", "Bilan de liaison RF"),
     ("sensor.png", "Sensor Analyzer", "CSV · anomalies · FFT"),
+    ("cem.png", "Instrument SCPI (beta)", "Connexion analyseur EMI · mode simulation"),
+    ("cem.png", "Etude CEM complete", "Marges + solutions automatiques"),
 ]
 
 # Conserve pour compatibilite (ex: comptage total dans le bloc Session de la sidebar).

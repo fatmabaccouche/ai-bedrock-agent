@@ -66,10 +66,16 @@ def render_history():
 def detect_language(text: str) -> str:
     if sum(1 for c in text if '\u0600' <= c <= '\u06FF') > 2:
         return "arabic"
+    # "a" et "trace" retires : "a" collisionne avec la preposition
+    # francaise "a" (accent souvent omis a la frappe), et "trace" est
+    # exactement le verbe francais "tracer" a l'imperatif (utilise tel
+    # quel dans les pastilles de suggestion, ex: "Trace la FFT ...").
+    # Les deux faisaient basculer a tort des questions francaises en
+    # detection anglaise.
     english = [
         "what", "how", "why", "when", "where", "who", "is", "are",
-        "the", "a", "an", "tell", "give", "show", "explain", "describe",
-        "can", "could", "trace", "characteristics", "limits", "design",
+        "the", "an", "tell", "give", "show", "explain", "describe",
+        "can", "could", "characteristics", "limits", "design",
     ]
     if any(w in text.lower().split() for w in english):
         return "english"

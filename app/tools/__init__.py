@@ -5,7 +5,8 @@ from app.tools.weather_tool import get_weather
 from app.tools.python_tool import python_executor
 from app.tools.rag_tool import create_search_docs_tool
 from app.tools.filter_tool import filter_designer
-from app.tools.cem_tool import cem_checker, cem_sweep_checker
+from app.tools.cem_tool import cem_checker, cem_sweep_checker, etude_compatibilite
+from app.tools.cem_instrument_tool import scpi_sweep_request
 from app.tools.modulation_tool import modulation_simulator
 from app.tools.rf_link_tool import rf_link_budget
 from app.tools.sensor_tool import create_sensor_analyzer_tool
@@ -20,6 +21,8 @@ __all__ = [
     "filter_designer",
     "cem_checker",
     "cem_sweep_checker",
+    "etude_compatibilite",
+    "scpi_sweep_request",
     "modulation_simulator",
     "rf_link_budget",
     "create_sensor_analyzer_tool",
