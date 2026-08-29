@@ -62,7 +62,9 @@ def get_weather(city: str) -> str:
     )
 
     try:
-        data = requests.get(url, timeout=10).json()["current"]
+        response = requests.get(url, timeout=10)
+        response.raise_for_status()
+        data = response.json()["current"]
         result = (
             f"Température : {data['temperature_2m']} °C\n"
             f"Humidité : {data['relative_humidity_2m']} %\n"

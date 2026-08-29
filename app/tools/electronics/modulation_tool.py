@@ -6,20 +6,35 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from pydantic import BaseModel, Field
 from langchain_core.tools import tool
-import app.tools.python_tool as pt
+import app.tools.core.python_tool as pt
 
 
 def _simulate(mod_type: str, snr_db: float, num_bits: int, rng: np.random.Generator):
     """Simule une modulation numerique en bande de base sur canal AWGN.
 
     Retourne (ber, bits, symboles_recus_pour_constellation).
+
+    IMPORTANT (bug corrige) : le bruit est calibre sur l'energie MOYENNE REELLE
+    par bit (Eb) des symboles effectivement generes, mesuree empiriquement
+    (np.mean sur le tableau de symboles avant bruit) -- PAS une constante Eb=1
+    supposee identique pour toutes les modulations. BPSK/FSK ont bien Eb=1 par
+    construction, mais QPSK (normalisation /sqrt(2)) et ASK (symboles {0,1})
+    ont Eb=0.5 -- les traiter comme Eb=1 sous-estimait leur bruit de moitie
+    (decalage artificiel de -3dB par rapport au SNR Eb/N0 demande). Calculer
+    Eb empiriquement (plutot qu'ecrire "0.5" en dur) garantit que le calcul
+    reste correct si la construction des symboles change plus tard. C'est la
+    convention standard "energie moyenne par bit" utilisee pour comparer
+    equitablement des modulations differentes a Eb/N0 egal -- avec ce fix,
+    ASK/FSK restent normalement ~3dB moins bonnes que BPSK/QPSK a Eb/N0 egal,
+    ce n'est pas une anomalie mais un resultat physique correct.
     """
     bits = rng.integers(0, 2, num_bits)
     snr_linear = 10 ** (snr_db / 10)
-    noise_std = np.sqrt(1 / (2 * snr_linear))
 
     if mod_type == "BPSK":
         symbols = 2 * bits - 1
+        eb_actual = float(np.mean(symbols.astype(float) ** 2))  # 1 bit/symbole
+        noise_std = np.sqrt(eb_actual / (2 * snr_linear))
         rx = symbols + rng.normal(0, noise_std, num_bits)
         detected = (rx > 0).astype(int)
         constellation = rx.astype(complex)
@@ -31,6 +46,8 @@ def _simulate(mod_type: str, snr_db: float, num_bits: int, rng: np.random.Genera
         i_sym = 2 * pairs[:, 0] - 1
         q_sym = 2 * pairs[:, 1] - 1
         symbols = (i_sym + 1j * q_sym) / np.sqrt(2)
+        eb_actual = float(np.mean(np.abs(symbols) ** 2)) / 2  # 2 bits/symbole
+        noise_std = np.sqrt(eb_actual / (2 * snr_linear))
         noise = rng.normal(0, noise_std, n_sym) + 1j * rng.normal(0, noise_std, n_sym)
         rx = symbols + noise
         i_det = (rx.real > 0).astype(int)
@@ -42,13 +59,17 @@ def _simulate(mod_type: str, snr_db: float, num_bits: int, rng: np.random.Genera
 
     elif mod_type == "ASK":
         symbols = bits.astype(float)
+        eb_actual = float(np.mean(symbols ** 2))  # 1 bit/symbole
+        noise_std = np.sqrt(eb_actual / (2 * snr_linear))
         rx = symbols + rng.normal(0, noise_std, num_bits)
-        detected = (rx > 0.5).astype(int)
+        detected = (rx > 0.5).astype(int)  # seuil optimal inchange, independant de noise_std
         constellation = rx.astype(complex)
 
     elif mod_type == "FSK":
         sym_i = np.where(bits == 1, 1.0, 0.0)
         sym_q = np.where(bits == 1, 0.0, 1.0)
+        eb_actual = float(np.mean(sym_i ** 2 + sym_q ** 2))  # energie totale (2 axes) pour 1 bit/symbole
+        noise_std = np.sqrt(eb_actual / (2 * snr_linear))
         rx_i = sym_i + rng.normal(0, noise_std, num_bits)
         rx_q = sym_q + rng.normal(0, noise_std, num_bits)
         detected = (rx_i > rx_q).astype(int)

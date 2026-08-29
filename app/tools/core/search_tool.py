@@ -62,6 +62,10 @@ def web_search(query: str) -> str:
 
     try:
         response = tavily_client.search(query=query, max_results=3, search_depth="basic")
+        if not response["results"]:
+            result = "Aucun résultat trouvé pour cette recherche."
+            set_in_cache(cache_key, result)
+            return result
         text = "\n\n".join(
             f"{r['title']} ({r['url']}) : {r['content']}"
             for r in response["results"]
