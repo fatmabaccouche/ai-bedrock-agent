@@ -122,13 +122,11 @@ les bugs corrigés et le hors-scope détaillé de chaque outil. Résumé :
 Docker → Amazon ECR → Amazon ECS Fargate, via GitHub Actions
 (`.github/workflows/deploy.yml`, déclenché sur push vers `main`).
 
-**Point connu à corriger** (trouvé en préparant cette documentation, non
-corrigé ici) : le `Dockerfile` lance encore `uvicorn app.api:app` en plus
-de Streamlit, mais `app/api.py` a été supprimé du dépôt depuis le
-2026-07-04 (voir [PROJECT_TIMELINE.md](PROJECT_TIMELINE.md) § 1.3) —
-cette moitié de la commande de démarrage du conteneur échoue silencieusement
-(processus backgrounded avec `&`), sans affecter l'interface Streamlit
-elle-même.
+**Corrigé** : le `Dockerfile` lançait encore `uvicorn app.api:app` en plus
+de Streamlit, alors que `app/api.py` a été supprimé du dépôt depuis le
+2026-07-04 (voir [PROJECT_TIMELINE.md](PROJECT_TIMELINE.md) § 1.3) — le
+conteneur ne lance plus que Streamlit (port 8501). Le port 8000 (associé à
+l'ancienne API) a également été retiré de `task-definition.json`.
 
 ## Hors scope
 
