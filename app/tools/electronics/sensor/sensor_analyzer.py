@@ -7,7 +7,11 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from pydantic import BaseModel, Field
 from langchain_core.tools import tool
-import app.tools.python_tool as pt
+import app.tools.core.python_tool as pt
+from app.tools.electronics.sensor.sensor_solutions import (
+    suggere_causes_solutions,
+    format_causes_section,
+)
 
 # Palette utilisee pour distinguer plusieurs capteurs sur un meme graphique
 # (mode multi-colonnes). Cyclee si plus de couleurs que de capteurs.
@@ -58,7 +62,7 @@ def _compute_trend(values: np.ndarray):
     total_variation = slope * (len(values) - 1)
     threshold = _TREND_THRESHOLD_K * residual_std
 
-    if residual_std == 0 or abs(total_variation) <= threshold:
+    if abs(total_variation) <= threshold:
         label = "stable"
     elif total_variation > 0:
         label = "croissante"
@@ -66,64 +70,6 @@ def _compute_trend(values: np.ndarray):
         label = "decroissante"
 
     return slope, intercept, fitted, total_variation, label
-
-
-def suggere_causes_solutions(analysis_result: dict) -> list:
-    """Suggere des causes probables et verifications, selon une logique
-    deterministe codee en dur (pas via le LLM) -- meme principe que
-    suggere_solution() dans cem_tool.py.
-
-    analysis_result attendu avec des cles optionnelles :
-      - "n_anomalies": int (nombre d'anomalies detectees, 0 ou absent si non applicable)
-      - "trend_label": str ("croissante"/"decroissante"/"stable", absent si non applicable)
-      - "unit": str (unite de mesure optionnelle, ex: 'V', '°C')
-    Retourne une liste de suggestions (vide si rien de notable a signaler).
-    """
-    suggestions = []
-
-    n_anom = analysis_result.get("n_anomalies", 0)
-    if n_anom and n_anom > 0:
-        suggestions.extend([
-            "Verifier les connexions et le cablage du capteur",
-            "Verifier la stabilite de l'alimentation electrique du capteur",
-            "Interference electromagnetique possible a proximite -- si les "
-            "anomalies sont periodiques ou coincident avec la mise en marche "
-            "d'un equipement proche (moteur, variateur), utiliser cem_checker "
-            "ou etude_compatibilite pour verifier",
-            "Choc mecanique ou vibration externe si le capteur est de type "
-            "position/acceleration",
-        ])
-
-    trend_label = analysis_result.get("trend_label")
-    if trend_label in ("croissante", "decroissante"):
-        unit_lower = (analysis_result.get("unit") or "").strip().lower()
-        is_temp = any(k in unit_lower for k in ["°c", "c", "temp"])
-        is_volt = any(k in unit_lower for k in ["v", "volt"])
-
-        if trend_label == "croissante" and is_temp:
-            suggestions.append(
-                "Derive thermique possible, verifier le refroidissement ou une "
-                "source de chaleur a proximite"
-            )
-        elif trend_label == "decroissante" and is_volt:
-            suggestions.append(
-                "Possible decharge de batterie si le capteur est sans fil/autonome"
-            )
-        else:
-            suggestions.append(
-                "Derive de calibration possible, envisager un recalibrage du "
-                "capteur ; usure mecanique si le capteur est electromecanique"
-            )
-
-    return suggestions
-
-
-def _format_causes_section(causes: list) -> str:
-    if not causes:
-        return ""
-    return "\n\nCauses probables et verifications suggerees :\n" + "\n".join(
-        f"- {c}" for c in causes
-    )
 
 
 def _style_dark_axes(ax):
@@ -254,7 +200,7 @@ def create_sensor_analyzer_tool(data_container: dict):
                     plt.close("all")
                     pt.last_graph_b64 = base64.b64encode(buf.getvalue()).decode()
 
-                    causes_txt = _format_causes_section(
+                    causes_txt = format_causes_section(
                         suggere_causes_solutions({"n_anomalies": n_anom})
                     )
                     return (
@@ -315,7 +261,7 @@ def create_sensor_analyzer_tool(data_container: dict):
                 lines_txt.append(
                     "\nGRAPH_GENERATED — Series temporelles superposees, anomalies surlignees par capteur."
                 )
-                causes_txt = _format_causes_section(
+                causes_txt = format_causes_section(
                     suggere_causes_solutions({"n_anomalies": total_anom})
                 )
                 return "\n".join(lines_txt) + causes_txt
@@ -351,7 +297,7 @@ def create_sensor_analyzer_tool(data_container: dict):
                     pt.last_graph_b64 = base64.b64encode(buf.getvalue()).decode()
 
                     unit_str = f" {unit}" if unit else ""
-                    causes_txt = _format_causes_section(
+                    causes_txt = format_causes_section(
                         suggere_causes_solutions({"trend_label": label, "unit": unit})
                     )
                     return (

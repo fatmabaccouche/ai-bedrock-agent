@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 from pydantic import BaseModel, Field
 from langchain_core.tools import tool
-from app.tools.sensor_tool import create_sensor_analyzer_tool
+from app.tools.electronics.sensor.sensor_analyzer import create_sensor_analyzer_tool
 
 try:
     import serial
@@ -200,3 +200,4 @@ def create_live_sensor_reading_tool(data_container: dict):
         return banniere + resultat
 
     return live_sensor_reading
+
