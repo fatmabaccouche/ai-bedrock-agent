@@ -7,12 +7,25 @@ reconstruction approximative depuis la mémoire. Accès Jira : voir section 3
 (non disponible dans cet environnement, signalé explicitement plutôt que
 supposé).
 
-**Période couverte par les commits : 2026-06-16 → 2026-07-25 (25 commits).**
+**Période couverte par les commits au moment de la reconstruction (2026-08-29) :
+2026-06-16 → 2026-07-25 (25 commits).**
 **Constat majeur (voir section 1.8) : une quantité substantielle de travail
-postérieur à 2026-07-25 existe dans l'arborescence actuelle mais n'a JAMAIS
-été commitée** — ce document la documente séparément, sourcée depuis
+postérieur à 2026-07-25 existait dans l'arborescence actuelle mais n'avait
+JAMAIS été commitée** — ce document la documentait séparément, sourcée depuis
 `STATUS_REPORT.md` (produit lors d'une passe de vérification antérieure) et
 l'état réel du code, pas depuis git.
+
+## 0. Mise à jour (2026-08-29, après la reconstruction ci-dessous)
+
+Le travail décrit en section 1.8 comme "non commité" a depuis été commité
+et poussé vers `origin/main`, en 7 commits logiques (`48e09e1` →
+`a201ba1`) : réorganisation `app/tools/`, suite `filter*`, module
+`power_converters/`, fixs `core/`+`rag_tool.py`+`modulation_tool.py`, fixs
+`sensor/`, enregistrement centralisé + fix AIBED-34, documentation. Le
+reste de ce document est laissé tel quel (photographie fidèle de l'état
+constaté au moment de la reconstruction) — seule cette note et les
+corrections de comptage (8 outils `power_converters/`, pas 9) ont été
+ajoutées après coup.
 
 ---
 
@@ -154,7 +167,7 @@ d'une passe de vérification dédiée) et l'inspection directe du code actuel
 - **Suite `filter*` complétée** : `filter_time_response`, `filter_auto_design`,
   `filter_compare`, `filter_component_values`, `filter_transfer_function_analysis`
   (6 outils au total aujourd'hui, contre 1 au dernier commit).
-- **Module `power_converters/` créé intégralement** (9 outils : `chopper_designer`,
+- **Module `power_converters/` créé intégralement** (8 outils : `chopper_designer`,
   `smps_isolated_designer`, `inverter_analyzer`, `rectifier_analyzer`,
   `reversible_chopper_analyzer`, `smps_bridge_designer`,
   `three_phase_inverter_analyzer`, `three_phase_rectifier_analyzer`, plus les
@@ -182,10 +195,13 @@ l'arbre de travail non commité.**
 **Recommandation directe et urgente, compte tenu du contexte de perte de
 données ayant motivé cette reconstruction** : committer ce travail dès que
 possible. Une perte de la machine locale ferait perdre l'intégralité du
-module `power_converters/` (9 outils, la majorité du volume de travail du
+module `power_converters/` (8 outils, la majorité du volume de travail du
 projet) et tous les fixs listés ci-dessus, sans aucune sauvegarde côté git.
-Action non exécutée automatiquement ici (commit = action à confirmer avec
-l'utilisatrice, pas prise unilatéralement).
+
+**MIS À JOUR** : cette recommandation a été suivie — voir note en tête de
+document. Le texte ci-dessus est laissé tel quel car il reflète fidèlement
+l'état constaté au moment de la reconstruction (2026-08-29), avant le
+commit/push du 2026-08-29 (voir section 0).
 
 ---
 

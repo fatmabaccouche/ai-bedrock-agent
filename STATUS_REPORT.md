@@ -91,7 +91,7 @@ section dédiée en fin de document.
 
 ---
 
-## 5. `app/tools/electronics/power_converters/` — électronique de puissance (9 outils)
+## 5. `app/tools/electronics/power_converters/` — électronique de puissance (8 outils)
 
 | Outil | Description |
 |---|---|
@@ -104,7 +104,7 @@ section dédiée en fin de document.
 | `three_phase_inverter_analyzer` | Onduleur triphasé pleine onde/MLI, distingue tension simple (Van) et composée (Vab). |
 | `three_phase_rectifier_analyzer` | Redresseur PD3 triphasé (pont de Graetz), diodes ou thyristors. |
 
-**Code partagé** (risque de régression silencieuse le plus élevé du projet, vérifié dans cette passe — voir régression) : `chopper_engine.py` (réutilisé par `chopper_designer`, `smps_isolated_designer::forward`, `smps_bridge_designer`) et `smps_engine.py::_run_until_converged` (convergence adaptative, réutilisée par 6 des 9 outils de ce dossier).
+**Code partagé** (risque de régression silencieuse le plus élevé du projet, vérifié dans cette passe — voir régression) : `chopper_engine.py` (réutilisé par `chopper_designer`, `smps_isolated_designer::forward`, `smps_bridge_designer`) et `smps_engine.py::_run_until_converged` (convergence adaptative, réutilisée par 6 des 8 outils de ce dossier).
 
 **Bugs réels trouvés et corrigés (référence courte, détail complet en mémoire de session) :**
 - `chopper_designer` : formule `delta_Vs` correcte pour buck, fausse pour boost/buck-boost (583%/165% d'écart) — corrigée.
@@ -167,7 +167,7 @@ Exactement `max_retries=3` tentatives, aucun appel supplémentaire, exception `C
 - 9/9 `filter*` (6 outils, dont 3 variantes de `filter_component_values`, 2 domaines pour `filter_transfer_function_analysis`)
 - 1/1 `modulation_simulator`, 1/1 `rf_link_budget`
 - 2/2 `sensor/` (`sensor_data_analyzer` + `live_sensor_reading`)
-- 15/15 `power_converters/` (9 outils, 15 variantes topologie/mode/charge couvertes)
+- 16/16 `power_converters/` (8 outils, 16 variantes topologie/mode/charge couvertes)
 - 1/1 `search_docs` (RAG, vrais appels Bedrock)
 
 Aucune régression trouvée dans le code partagé (`chopper_engine.py`, `smps_engine.py`, `_design_filter`, `sensor_analyzer` réutilisé par `live_sensor_reading`).
