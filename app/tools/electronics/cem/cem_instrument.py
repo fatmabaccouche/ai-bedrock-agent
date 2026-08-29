@@ -1,7 +1,7 @@
 import numpy as np
 from pydantic import BaseModel, Field
 from langchain_core.tools import tool
-from app.tools.cem_tool import cem_sweep_checker
+from app.tools.electronics.cem.cem_sweep import cem_sweep_checker
 
 try:
     import pyvisa

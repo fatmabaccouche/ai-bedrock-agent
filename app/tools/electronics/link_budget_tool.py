@@ -6,7 +6,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from pydantic import BaseModel, Field
 from langchain_core.tools import tool
-import app.tools.python_tool as pt
+import app.tools.core.python_tool as pt
 
 
 def _fspl_db(distance_km: float, frequency_mhz: float) -> float:
