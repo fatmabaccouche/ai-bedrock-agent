@@ -1,0 +1,1605 @@
+@import url('https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Space+Grotesk:wght@500;600;700;800&display=swap');
+
+* { font-family: 'Geist', 'Inter', sans-serif; box-sizing: border-box; margin: 0; padding: 0; }
+/* Ne jamais masquer le <header> natif en entier : il contient
+   stExpandSidebarButton, seul moyen natif de rouvrir la sidebar quand
+   elle est repliee (etat persiste par Streamlit dans le localStorage
+   du navigateur, survit aux F5). Le masquer completement rendait la
+   sidebar irrecuperable des qu'elle se repliait. On masque uniquement
+   les elements decoratifs qu'on ne veut pas montrer (menu hamburger,
+   bouton Deploy) et on force stExpandSidebarButton a rester visible. */
+#MainMenu, footer, [data-testid="stAppDeployButton"] { visibility: hidden; }
+[data-testid="stHeader"] { background: transparent; }
+[data-testid="stExpandSidebarButton"] { visibility: visible !important; }
+/* .app-topbar occupe maintenant la zone de stHeader (top:0, voir plus
+   bas) : stHeader reste au-dessus (z-index natif 999990) mais transparent,
+   et ne doit pas intercepter les clics hors de ses vrais boutons. Le widget
+   "Running... / Stop" natif tomberait pile sur le chip utilisateur de la
+   barre : masque (l'indicateur de reflexion du chat le remplace deja). */
+[data-testid="stHeader"] { pointer-events: none; }
+[data-testid="stHeader"] button { pointer-events: auto; }
+[data-testid="stStatusWidget"] { display: none !important; }
+/* Sidebar repliee : stExpandSidebarButton apparait en haut a gauche, a
+   l'emplacement du logo de .app-topbar -- decale le contenu de la barre
+   pour ne pas le recouvrir. */
+body:has([data-testid="stExpandSidebarButton"]) .app-topbar { padding-left: 64px; }
+[data-testid="stExpandSidebarButton"] { position: fixed !important; top: 18px; left: 18px; }
+
+/* ==============================
+   TOPBAR — barre de marque pleine largeur (au-dessus de la sidebar ET
+   du panneau de chat). position:fixed car la sidebar et le panneau de
+   chat sont des colonnes independantes dans le DOM Streamlit -- aucun
+   conteneur commun assez tot dans l'arbre ne permet un vrai bloc en
+   flux normal qui les chapeaute toutes les deux. Positionnee tout en haut
+   (top:0), SOUS stHeader transparent (z-index plus bas) : l'ancienne
+   position juste sous stHeader (top:60px) laissait une bande vide de
+   60px au-dessus de la barre. stExpandSidebarButton reste cliquable car
+   stHeader reste au-dessus (voir regles en tete de fichier).
+   stMainBlockContainer et stSidebar sont decales vers le bas ci-dessous pour
+   laisser la place, sans toucher a stHeader/stAppViewContainer eux-memes
+   (nesting DOM Streamlit pas garanti stable entre versions -- viser les
+   deux conteneurs de contenu directement est plus sur).
+============================== */
+.app-topbar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    width: 100%;
+    height: 64px;
+    z-index: 998;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 0 28px;
+    /* Opaque (pas de rgba/alpha) : un fond semi-transparent laisse
+       transparaitre ce qu'il y a DERRIERE la barre -- qui differe pile a
+       la frontiere sidebar/chat (fond #fafafa de la sidebar vs fond
+       degrade de la page sous le panneau de chat), ce qui creait une
+       couture de couleur visible a cette jonction malgre un seul et meme
+       gradient defini ici. Teintes pastel opaques reprises du degrade de
+       fond de la page (.stApp) pour rester coherent visuellement.
+       Verifie : plus aucune dependance a ce qu'il y a derriere. */
+    background: linear-gradient(90deg, #fef2e4, #e9f3fb);
+    border-bottom: 1px solid rgba(0,90,156,0.10);
+}
+
+.app-topbar-logo {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    background: linear-gradient(135deg, #005A9C, #0089D6);
+    border-radius: 11px;
+    flex-shrink: 0;
+    box-shadow: 0 3px 10px rgba(0,90,156,0.25);
+}
+
+.app-topbar-name {
+    font-family: 'Space Grotesk', 'Geist', sans-serif;
+    color: #005A9C;
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: -0.5px;
+}
+
+.app-topbar-status {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #16a34a;
+}
+
+.app-topbar-pills {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.app-topbar-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: #ffffff;
+    border: 1px solid rgba(0,90,156,0.15);
+    border-radius: 99px;
+    padding: 5px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #005A9C;
+    white-space: nowrap;
+}
+
+/* Icone engrenage decorative (topbar) : meme esprit que le chip
+   utilisateur ci-dessous -- pas de page de reglages a ouvrir, purement
+   visuelle (voir commentaire dans render_topbar, app/ui/header.py). */
+.app-topbar-icon-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: #ffffff;
+    border: 1px solid rgba(0,90,156,0.15);
+    flex-shrink: 0;
+}
+
+/* Chip utilisateur (topbar, tout a droite) : purement informatif, voir le
+   commentaire dans render_topbar (app/ui/header.py) -- pas de menu
+   deroulant fonctionnel derriere, la vraie deconnexion reste le bouton
+   "Log out" de la sidebar. Reprend .app-topbar-pills margin-left:auto par
+   defaut (annule ici pour ne pas etre pousse deux fois -- voir gap du
+   parent .app-topbar) puisque les pastilles s'en chargent deja. */
+.app-topbar-user {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 12px 5px 6px;
+    border-radius: 99px;
+    background: #f8fafc;
+    border: 1px solid #eef0f2;
+    flex-shrink: 0;
+}
+
+.app-topbar-user-avatar {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #005A9C, #0089D6);
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.app-topbar-user-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: #262626;
+    white-space: nowrap;
+}
+
+.app-topbar-user svg {
+    transform: rotate(90deg);
+}
+
+/* ==============================
+   BASE — fond degrade avec formes floues
+============================== */
+.stApp {
+    background:
+        radial-gradient(circle at 8% 12%, rgba(255,138,61,0.28), transparent 38%),
+        radial-gradient(circle at 92% 85%, rgba(0,120,200,0.22), transparent 42%),
+        radial-gradient(circle at 85% 10%, rgba(255,193,7,0.16), transparent 32%),
+        linear-gradient(135deg, #fff4e9 0%, #fef6ee 35%, #eef6fb 70%, #e8f2fa 100%);
+    background-attachment: fixed;
+    min-height: 100vh;
+}
+
+[data-testid="stMainBlockContainer"] {
+    /* Translucide (pas #ffffff plein) : laisse transparaitre le degrade
+       de fond de la page (.stApp) derriere le panneau de chat, comme il
+       transparait deja dans .app-topbar -- les bulles de message gardent
+       leur propre fond opaque (#ffffff / degrade orange, regles plus bas)
+       donc la lisibilite du texte n'est pas affectee par ce changement. */
+    background: rgba(255,255,255,0.88);
+    border-radius: 24px;
+    box-shadow: 0 20px 60px rgba(0,40,80,0.10), 0 4px 16px rgba(0,0,0,0.04);
+    /* marge du haut = 20px d'origine + 64px (hauteur actuelle de .app-topbar).
+       Marges gauche/droite volontairement petites (comme a l'origine) :
+       Streamlit fixe lui-meme la largeur de cet element en pixels exacts
+       (mesuree via JS, egale a l'espace restant apres la sidebar), pour
+       laisser la place au panneau de droite. AJOUTER une grosse marge-droite
+       ici (essaye d'abord, ~340px) ne retire PAS cet espace de la largeur
+       fixee par Streamlit -- ca ajoute une marge PAR-DESSUS, faisant deborder
+       la boite totale (marge+largeur) du conteneur flex parent. Utiliser
+       `width: calc(...)` avec !important a la place remplace bien la largeur,
+       MAIS le parent (stAppScrollToBottomContainer) est un flex container
+       (flex-direction:column) avec align-items:center par defaut -- des que
+       cet element est plus etroit que son parent, le flex centre la boite
+       au lieu de respecter des marges gauche/droite asymetriques (mesure via
+       getComputedStyle : offset gauche = 154px de trop, exactement la moitie
+       de l'espace en surplus). `align-self: flex-start` neutralise ce
+       centrage et fait respecter marge/largeur explicites. */
+    margin: 84px 20px 8px 12px;
+    width: calc(100% - 340px) !important;
+    align-self: flex-start !important;
+    padding: 0 !important;
+    max-width: none;
+}
+
+[data-testid="stBottomBlockContainer"] {
+    background: transparent;
+    /* padding-top garde volontairement petit (8px, pas plus) : ce
+       conteneur est DANS stAppScrollToBottomContainer (verifie via
+       contains() en JS), donc chaque pixel ajoute ici agrandit le
+       contenu scrollable total et aggrave le clip du badge/header sous
+       .app-topbar quand ce contenu depasse la hauteur visible (voir note
+       sur .demo-mode-badge) -- le fondu ::before ci-dessous n'a pas
+       besoin de padding pour fonctionner (position absolute, chevauche
+       vers le haut sans occuper d'espace dans le flux). */
+    padding: 8px 20px 20px 12px !important;
+    position: relative;
+}
+
+/* Fondu au-dessus du composer : separe visuellement le champ de saisie
+   du flux de messages qui defile derriere lui (le composer est en
+   position "bottom" native Streamlit, toujours visible sans scroll,
+   mais sans ce fondu le texte des bulles s'arretait net contre son
+   bord superieur). Couleur alignee sur le fond translucide de
+   stMainBlockContainer (rgba(255,255,255,0.88)) pour rester coherent. */
+[data-testid="stBottomBlockContainer"]::before {
+    content: "";
+    position: absolute;
+    left: 12px;
+    right: 20px;
+    top: -26px;
+    height: 26px;
+    background: linear-gradient(to bottom, rgba(255,255,255,0), rgba(255,255,255,0.85));
+    pointer-events: none;
+}
+
+/* ==============================
+   DEMO MODE BADGE (temporaire, voir app/auth.py::is_demo_mode)
+============================== */
+.demo-mode-badge {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: #fffbeb;
+    border: 1.5px solid #f59e0b;
+    border-radius: 10px;
+    padding: 6px 14px;
+    /* voir la note sur [data-testid="stBottomBlockContainer"] plus haut :
+       stAppScrollToBottomContainer scroll TOUJOURS jusqu'au bas de son
+       contenu (comportement natif Streamlit, conteneur nomme en
+       consequence) ; des que le contenu total depasse la hauteur visible,
+       ce badge (tout premier element sous .app-topbar, fixed) se retrouve
+       partiellement scrolle sous la barre -- augmenter cette marge seule
+       ne corrige PAS ca (verifie par mesure : le decalage se compense
+       exactement, position visuelle inchangee), seul reduire la hauteur
+       totale du contenu (voir composer plus haut) aide reellement. Une
+       petite marge modeste ici reste utile pour le cas SANS overflow
+       (ecrans plus hauts). */
+    margin: 14px 20px 0;
+    font-size: 12px;
+    font-weight: 700;
+    color: #B45309;
+    letter-spacing: 0.2px;
+    width: fit-content;
+}
+
+/* ==============================
+   HEADER
+============================== */
+/* Meme carte blanche que .right-panel-card (fond, bordure, coins, ombre)
+   pour une identite visuelle unique entre le chat et le panneau de droite.
+   Accolee en haut (margin-top:0, coins hauts 24px = memes que
+   stMainBlockContainer) plutot qu'inseree avec une marge : avec une marge,
+   le coin arrondi translucide du grand conteneur (meme hauteur de depart
+   que la carte "Agent Status" du panneau de droite) restait visible
+   au-dessus/derriere cette carte opaque -- repere comme une "forme
+   blanche qui depasse" (bug signale). Coins bas 16px (comme les cartes du
+   panneau de droite) puisque rien n'est accole en dessous. */
+.agent-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 0 20px 4px;
+    padding: 14px 20px;
+    background: #ffffff;
+    border: 1px solid #e5e5e5;
+    border-radius: 24px 24px 16px 16px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.03);
+}
+
+/* Anti-clignotement : pendant chaque rerun (envoi d'un message),
+   Streamlit marque les elements deja affiches data-stale="true" et fait
+   baisser leur opacite tant que le script ne les a pas redessines
+   (mesure : opacite qui chute des ~0.7s apres l'envoi). Ces deux barres
+   sont statiques -- leur contenu ne change jamais d'un rerun a l'autre --
+   donc elles restent pleinement visibles en permanence. .right-panel
+   (voir plus bas) subit le meme fondu alors que render_right_panel()
+   s'execute APRES render_chat() dans streamlit_app.py : pendant tout le
+   temps de reponse de l'agent, son conteneur reste marque stale et
+   s'efface presque entierement avant de reapparaitre d'un coup une fois
+   le script arrive a ce point -- signale comme "le panneau disparait
+   puis revient". Meme remede : rester a opacite 1 pendant le rerun (le
+   contenu affiche reste celui du tour precedent jusqu'a la fin, puis se
+   met a jour normalement -- pas de nouveau flash puisqu'aucune
+   transition n'anime ce changement de contenu). */
+[data-testid="stElementContainer"]:has(.agent-header),
+[data-testid="stElementContainer"]:has(.app-topbar),
+[data-testid="stElementContainer"]:has(.right-panel) {
+    opacity: 1 !important;
+    transition: none !important;
+}
+
+/* Elements invisibles (0px de haut) en tete du panneau de chat : la
+   balise <style> de load_css, .app-topbar (position:fixed, hors flux) et
+   l'iframe console.warn du DEMO_MODE (render_demo_badge). Chacun ajoutait
+   quand meme le gap natif de 16px du stVerticalBlock, soit ~48px de vide
+   au-dessus de .agent-header -- invisible tant que la barre etait a
+   top:60px (cache dessous), visible depuis qu'elle est a top:0. */
+[data-testid="stElementContainer"]:has(> .stMarkdown style),
+[data-testid="stElementContainer"]:has(.app-topbar),
+[data-testid="stElementContainer"]:has(> iframe[srcdoc*="DEMO_MODE actif"]) {
+    margin-bottom: -16px;
+}
+
+.agent-header-left {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+
+.agent-avatar {
+    width: 42px;
+    height: 42px;
+    background: linear-gradient(135deg, #005A9C, #0089D6);
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    box-shadow: 0 4px 12px rgba(0,90,156,0.25);
+}
+
+.agent-name {
+    font-family: 'Space Grotesk', 'Geist', sans-serif;
+    color: #005A9C;
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: -0.4px;
+}
+
+.agent-subtitle {
+    color: #FF7A00;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+/* ==============================
+   MESSAGES (bulles)
+============================== */
+[data-testid="stChatMessage"] {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 6px 28px !important;
+    margin: 0 !important;
+    display: flex !important;
+    align-items: flex-end !important;
+    gap: 10px !important;
+    animation: message-in 0.25s ease-out;
+}
+
+@keyframes message-in {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+[data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) {
+    flex-direction: row-reverse !important;
+}
+
+[data-testid="stChatMessageContent"] {
+    max-width: 72%;
+    border-radius: 20px !important;
+    padding: 4px 4px !important;
+}
+
+[data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarAssistant"]) [data-testid="stChatMessageContent"] {
+    background: #ffffff;
+    border: 1px solid #eef0f2;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.04);
+    padding: 12px 18px !important;
+    margin-right: auto;
+}
+
+[data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) [data-testid="stChatMessageContent"] {
+    background: linear-gradient(135deg, #FF9A3C, #FF7A00);
+    padding: 12px 18px !important;
+    margin-left: auto;
+    box-shadow: 0 4px 14px rgba(255,122,0,0.25);
+}
+
+[data-testid="stChatMessage"] [data-testid="stChatMessageContent"] p {
+    color: #262626 !important;
+    font-size: 15px !important;
+    line-height: 1.7 !important;
+}
+
+[data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) [data-testid="stChatMessageContent"] p {
+    color: #ffffff !important;
+    font-weight: 500 !important;
+}
+
+/* Avatars circulaires */
+[data-testid="stChatMessageAvatarUser"] {
+    background: #FF7A00 !important;
+    border-radius: 50% !important;
+}
+
+[data-testid="stChatMessageAvatarAssistant"] {
+    background: #eaf3fa !important;
+    border: 1px solid #dbe9f4 !important;
+    border-radius: 50% !important;
+}
+
+/* ==============================
+   CITATIONS RAG
+============================== */
+.citation-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: #eaf3fa;
+    border: 1px solid rgba(0,90,156,0.15);
+    border-radius: 99px;
+    padding: 2px 10px 2px 8px;
+    margin: 0 2px;
+    font-size: 12px;
+    font-weight: 500;
+    color: #005A9C;
+    white-space: nowrap;
+}
+
+.citation-file {
+    max-width: 220px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.citation-page {
+    color: #FF8C00;
+    font-weight: 600;
+}
+
+/* ==============================
+   THINKING INDICATOR
+============================== */
+.thinking-dots {
+    display: flex;
+    gap: 5px;
+    padding: 6px 0;
+}
+
+.thinking-dots span {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #005A9C, #FF8C00);
+    animation: thinking-bounce 1.2s infinite ease-in-out;
+}
+
+.thinking-dots span:nth-child(2) { animation-delay: 0.15s; }
+.thinking-dots span:nth-child(3) { animation-delay: 0.3s; }
+
+@keyframes thinking-bounce {
+    0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
+    30% { transform: translateY(-5px); opacity: 1; }
+}
+
+/* ==============================
+   TOOL STEPS (Reasoning)
+============================== */
+.tool-step {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 8px 0;
+    border-bottom: 1px solid #f0f0f0;
+    font-size: 12px;
+}
+
+.tool-step:last-child {
+    border-bottom: none;
+}
+
+.tool-step-badge {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #fff4e6;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.tool-step-result .tool-step-badge {
+    background: #eaf3fa;
+}
+
+.tool-step-name {
+    font-family: 'Geist Mono', monospace;
+    font-weight: 600;
+    color: #005A9C;
+    flex-shrink: 0;
+}
+
+.tool-step-args {
+    color: #737373;
+    font-family: 'Geist Mono', monospace;
+    word-break: break-word;
+}
+
+/* ==============================
+   INPUT
+============================== */
+[data-testid="stChatInput"] {
+    position: relative;
+    background: #ffffff !important;
+    border: 1.5px solid #e5e5e5 !important;
+    border-radius: 99px !important;
+    box-shadow: 0 10px 30px rgba(0,90,156,0.10), 0 2px 8px rgba(0,0,0,0.04) !important;
+    transition: box-shadow 0.15s, border-color 0.15s !important;
+}
+
+[data-testid="stChatInput"]:focus-within {
+    border-color: #0089D6 !important;
+    box-shadow: 0 10px 30px rgba(0,90,156,0.12), 0 0 0 3px rgba(0,137,214,0.12) !important;
+}
+
+/* Trombone decoratif (pas de pièce jointe reelle via le composer -- l'ajout
+   de documents se fait via la ligne "Data Analysis" de la sidebar, voir
+   sidebar.py) : ::before plutot qu'un vrai bouton, pour ne pas laisser
+   croire a une action possible ici qui ne ferait rien. */
+[data-testid="stChatInput"]::before {
+    content: "";
+    position: absolute;
+    left: 18px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 17px;
+    height: 17px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a3a3a3' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48'/%3E%3C/svg%3E");
+    background-size: contain;
+    background-repeat: no-repeat;
+    pointer-events: none;
+    z-index: 2;
+}
+
+[data-testid="stChatInput"] textarea {
+    color: #262626 !important;
+    font-size: 15px !important;
+    padding-left: 34px !important;
+}
+
+[data-testid="stChatInput"] textarea::placeholder {
+    color: #a3a3a3 !important;
+}
+
+[data-testid="stChatInput"] button {
+    background: linear-gradient(135deg, #0089D6, #005A9C) !important;
+    border-radius: 50% !important;
+    border: none !important;
+    box-shadow: 0 4px 12px rgba(0,90,156,0.3) !important;
+}
+
+/* ==============================
+   SUGGESTION PILLS (ecran d'accueil)
+============================== */
+.st-key-suggestion_row [data-testid="stButton"] button {
+    background: #f0fdf4 !important;
+    border: 1.5px solid rgba(22,163,74,0.35) !important;
+    border-radius: 99px !important;
+    color: #15803d !important;
+    font-weight: 500 !important;
+    font-size: 12.5px !important;
+    padding: 6px 14px !important;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.03) !important;
+    transition: all 0.15s !important;
+    /* Largeur egale par colonne (deja garantie par use_container_width +
+       st.columns), texte qui wrap sur 2 lignes plutot que d'elargir/
+       deborder la pilule -- aligne proprement les bords entre colonnes. */
+    width: 100% !important;
+    white-space: normal !important;
+    word-wrap: break-word !important;
+    text-align: center !important;
+    height: auto !important;
+    min-height: 36px !important;
+    line-height: 1.25 !important;
+}
+
+.st-key-suggestion_row [data-testid="stButton"] button:hover {
+    background: #dcfce7 !important;
+    border-color: #16a34a !important;
+    transform: translateY(-1px);
+}
+
+/* ==============================
+   SECTION HEADING (ex: "Suggested questions" + lien "View all")
+============================== */
+.section-heading {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 20px 6px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #262626;
+}
+
+.section-heading span:first-of-type {
+    flex: 1;
+}
+
+.section-heading-action {
+    font-size: 11px;
+    font-weight: 600;
+    color: #9ca3af;
+    flex: 0 0 auto !important;
+}
+
+/* ==============================
+   SIDEBAR
+============================== */
+[data-testid="stSidebar"] {
+    background: #fafafa !important;
+    border-right: 1px solid #e5e5e5 !important;
+    min-width: 272px !important;
+    max-width: 272px !important;
+    /* margin (pas padding) : la boite elle-meme (fond inclus) doit
+       descendre pour laisser voir .app-topbar en dessous -- un padding-top
+       ne deplace que le contenu, pas le fond, qui recouvrait la barre.
+       stSidebar demarre nativement a y=0 (verifie via getBoundingClientRect,
+       pas suppose) et a un z-index natif tres eleve (999991, au-dessus de
+       .app-topbar) : la marge doit donc degager la hauteur de .app-topbar
+       (64px, barre desormais a top:0 -- plus de bande stHeader de 60px
+       au-dessus), sinon le fond de la sidebar recouvre la barre. */
+    margin-top: 64px !important;
+}
+
+/* stSidebarHeader (60px natifs) ne contient que stSidebarCollapseButton :
+   compacte pour reduire le vide entre .app-topbar et "New conversation",
+   sans masquer le bouton (voir note ci-dessous). */
+[data-testid="stSidebarHeader"] {
+    height: 32px !important;
+    min-height: 0 !important;
+    padding-top: 4px !important;
+    padding-bottom: 0 !important;
+    margin-bottom: 0 !important;
+}
+
+[data-testid="stSidebarUserContent"] {
+    padding-top: 4px !important;
+}
+
+/* NE PAS masquer stSidebarCollapseButton : Streamlit persiste l'etat
+   replie/deplie dans le localStorage du navigateur (cle
+   "stSidebarCollapsed-"), qui survit aux rechargements de page (F5).
+   Si ce bouton est masque et que la sidebar se retrouve repliee pour
+   n'importe quelle raison (redimensionnement de fenetre etroit, clic
+   accidentel...), l'utilisateur n'a plus aucun moyen de la rouvrir --
+   elle reste alors invisible indefiniment, y compris apres reconnexion.
+   Bug reel observe et corrige le 2026-07-22. */
+
+[data-testid="stSidebar"] .stButton button {
+    background: #ffffff !important;
+    color: #262626 !important;
+    border: 1px solid #e5e5e5 !important;
+    border-radius: 18px !important;
+    font-weight: 600 !important;
+    font-size: 13px !important;
+    width: 100% !important;
+    padding: 8px 14px !important;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.03) !important;
+    transition: all 0.15s !important;
+}
+
+[data-testid="stSidebar"] .stButton button:hover {
+    border-color: #005A9C !important;
+    color: #005A9C !important;
+}
+
+/* "New conversation" : seul bouton primaire (rempli) de la sidebar --
+   le reste reste sobre/blanc, celui-ci doit se distinguer comme l'action
+   principale en haut de la sidebar. Prefixe [data-testid="stSidebar"] :
+   necessaire pour depasser la specificite de la regle generique
+   [data-testid="stSidebar"] .stButton button ci-dessus (meme !important,
+   sinon la regle generique gagne car plus specifique -- verifie, le
+   bouton restait blanc sans ce prefixe). */
+[data-testid="stSidebar"] .st-key-new_conv_btn button {
+    background: linear-gradient(135deg, #0089D6, #005A9C) !important;
+    color: #ffffff !important;
+    border: none !important;
+    box-shadow: 0 4px 14px rgba(0,90,156,0.25) !important;
+}
+
+[data-testid="stSidebar"] .st-key-new_conv_btn button:hover {
+    color: #ffffff !important;
+    box-shadow: 0 6px 18px rgba(0,90,156,0.32) !important;
+}
+
+/* Bloc "Ajouter un document" : reduit et compact */
+[data-testid="stSidebar"] h1 {
+    font-size: 14px !important;
+    font-weight: 700 !important;
+    color: #005A9C !important;
+    margin-bottom: 2px !important;
+}
+
+[data-testid="stFileUploader"] {
+    margin-bottom: 4px !important;
+}
+
+[data-testid="stFileUploaderDropzone"] {
+    background: #ffffff !important;
+    border: 1.5px dashed #fed7aa !important;
+    border-radius: 10px !important;
+    padding: 8px 12px !important;
+    min-height: unset !important;
+}
+
+[data-testid="stFileUploaderDropzone"] section {
+    padding: 4px !important;
+}
+
+/* Masque le texte "200MB per file * PDF/CSV" natif de Streamlit :
+   trop verbeux pour une sidebar compacte, redondant avec les labels
+   deja affiches par render_pdf_uploader/render_csv_uploader. */
+[data-testid="stFileUploaderDropzoneInstructions"] {
+    display: none !important;
+}
+
+[data-testid="stFileUploaderDropzone"] button {
+    background: linear-gradient(135deg, #f97316, #fb923c) !important;
+    color: #ffffff !important;
+    border-radius: 8px !important;
+    font-size: 12px !important;
+    padding: 4px 14px !important;
+    border: none !important;
+}
+
+/* Bouton "See more / See less" : discret, sans fond ni bordure */
+[data-testid="stSidebar"] [class*="st-key-see_more_"] button,
+[data-testid="stSidebar"] [class*="st-key-see_less_"] button {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    color: #9ca3af !important;
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    padding: 4px 6px !important;
+    margin-top: -2px !important;
+}
+
+[data-testid="stSidebar"] [class*="st-key-see_more_"] button:hover,
+[data-testid="stSidebar"] [class*="st-key-see_less_"] button:hover {
+    color: #005A9C !important;
+    border-color: transparent !important;
+}
+
+/* ==============================
+   CONVERSATION MENU (popover)
+============================== */
+[data-testid="stPopoverBody"] {
+    padding: 6px !important;
+    min-width: 0 !important;
+    width: max-content !important;
+    max-width: 180px;
+}
+
+[data-testid="stPopoverBody"] [data-testid="stButton"] button,
+[data-testid="stPopoverBody"] [data-testid="stDownloadButton"] button {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    justify-content: flex-start !important;
+    text-align: left !important;
+    padding: 7px 8px !important;
+    height: auto !important;
+    min-height: 0 !important;
+    border-radius: 6px !important;
+    font-weight: 500 !important;
+    font-size: 13px !important;
+    color: #262626 !important;
+    width: 100% !important;
+    white-space: nowrap !important;
+}
+
+[data-testid="stPopoverBody"] button [data-has-shortcut] {
+    gap: 6px !important;
+}
+
+[data-testid="stPopoverBody"] [data-testid="stIconMaterial"] {
+    font-size: 14px !important;
+    width: 14px !important;
+    height: 14px !important;
+}
+
+[data-testid="stPopoverBody"] [data-testid="stButton"] button:hover,
+[data-testid="stPopoverBody"] [data-testid="stDownloadButton"] button:hover {
+    background: #f5f5f5 !important;
+    color: #262626 !important;
+}
+
+[data-testid="stPopoverBody"] [class*="st-key-delete_"] button {
+    color: #dc2626 !important;
+}
+
+[data-testid="stPopoverBody"] [class*="st-key-delete_"] button:hover {
+    background: #fef2f2 !important;
+    color: #dc2626 !important;
+}
+
+/* ==============================
+   RESOURCE CARDS
+============================== */
+.resource-card {
+    background: #ffffff;
+    border: 1px solid #e5e5e5;
+    border-radius: 16px;
+    padding: 8px 12px;
+    margin: 4px 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.03);
+    transition: all 0.18s;
+}
+
+.resource-card:hover {
+    border-color: rgba(0,90,156,0.3);
+    background: #f8fafc;
+    box-shadow: 0 10px 24px rgba(0,90,156,0.12);
+    transform: translateY(-2px);
+}
+
+.resource-icon {
+    width: 28px;
+    height: 28px;
+    background: linear-gradient(135deg, rgba(0,90,156,0.10), rgba(255,140,0,0.12));
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+    flex-shrink: 0;
+}
+
+.resource-title {
+    font-family: 'Space Grotesk', 'Geist', sans-serif;
+    color: #005A9C;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+.resource-desc {
+    color: #737373;
+    font-size: 11px;
+    line-height: 1.2;
+    margin-top: 0;
+}
+
+/* ==============================
+   SECTION TITLES
+============================== */
+.sidebar-section-title {
+    color: #9ca3af;
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    margin: 16px 0 4px 4px;
+}
+
+.sidebar-section-title--icon {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.sidebar-subsection-title {
+    color: #9ca3af;
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin: 10px 0 4px 2px;
+}
+
+/* ==============================
+   SIDEBAR TOOL ROWS -- liste compacte (icone + nom + description + fleche)
+   qui remplace les anciens gros accordeons par categorie (voir
+   render_sidebar dans app/ui/sidebar.py). Une seule ligne par outil,
+   hauteur reduite au minimum plutot qu'une carte pleine largeur.
+============================== */
+.tool-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 6px;
+    border-radius: 10px;
+    transition: background 0.15s;
+}
+
+.tool-row:hover {
+    background: #f5f5f5;
+}
+
+.tool-row-icon {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.tool-row-text {
+    min-width: 0;
+    flex: 1;
+}
+
+.tool-row-name {
+    font-size: 13px;
+    font-weight: 700;
+    color: #262626;
+    line-height: 1.3;
+}
+
+.tool-row-desc {
+    font-size: 11px;
+    color: #9ca3af;
+    line-height: 1.3;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tool-row-arrow {
+    flex-shrink: 0;
+    display: flex;
+}
+
+/* Lignes interactives (RAG, Settings) : st.columns cree un stHorizontalBlock
+   utilise le MEME balisage HTML statique .tool-row que les 5 autres
+   lignes (pas st.columns -- st.columns applique nativement flex-wrap:wrap
+   sous une certaine largeur, ce qui ecrasait la colonne icone a quelques
+   px de haut et faisait deborder/chevaucher l'image sur le texte, bug
+   reproduit a 640px). Le vrai bouton Streamlit (fleche expand/collapse)
+   est rendu APRES ce HTML, dans le meme conteneur, puis superpose en
+   position:absolute par-dessus la fleche decorative -- il ne participe
+   plus au flux flex de la ligne, donc immunise contre ce comportement. */
+.st-key-tool_row_rag,
+.st-key-tool_row_settings {
+    position: relative;
+    border-radius: 10px;
+    transition: background 0.15s;
+}
+
+.st-key-tool_row_rag:hover,
+.st-key-tool_row_settings:hover {
+    background: #f5f5f5;
+}
+
+.st-key-tool_row_rag [data-testid="stButton"],
+.st-key-tool_row_settings [data-testid="stButton"] {
+    position: absolute;
+    top: 50%;
+    right: 8px;
+    transform: translateY(-50%);
+    width: auto;
+}
+
+.st-key-tool_row_rag [data-testid="stButton"] button,
+.st-key-tool_row_settings [data-testid="stButton"] button {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    color: #c4cad3 !important;
+    padding: 2px !important;
+    min-height: 0 !important;
+    height: auto !important;
+}
+
+.st-key-tool_row_rag [data-testid="stButton"] button:hover,
+.st-key-tool_row_settings [data-testid="stButton"] button:hover {
+    color: #005A9C !important;
+    background: transparent !important;
+}
+
+.st-key-tool_row_rag_extra,
+.st-key-tool_row_settings_extra {
+    padding: 2px 8px 10px 40px;
+}
+
+/* ==============================
+   STATS
+============================== */
+.stats-row {
+    display: flex;
+    gap: 8px;
+    margin: 8px 0;
+}
+
+.stat-box {
+    flex: 1;
+    background: #ffffff;
+    border: 1px solid #e5e5e5;
+    border-radius: 18px;
+    padding: 12px 12px;
+    text-align: center;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.03);
+}
+
+.stat-number {
+    font-family: 'Space Grotesk', 'Geist', sans-serif;
+    color: #FF8C00;
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: -0.5px;
+}
+
+.stat-label {
+    color: #9ca3af;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    margin-top: 2px;
+}
+
+/* ==============================
+   ACCOUNT CARD (bas de sidebar) — meme identite visuelle que .app-topbar
+   (degrade bleu/orange pale + avatar en degrade bleu plein), en plus sobre
+   et plus petit : ce n'est pas l'element principal de la sidebar.
+============================== */
+.account-card {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: linear-gradient(90deg, rgba(255,138,61,0.12), rgba(0,120,200,0.10));
+    border: 1px solid rgba(0,90,156,0.12);
+    border-radius: 14px;
+    padding: 8px 12px;
+    margin: 10px 0 6px;
+}
+
+.account-card-avatar {
+    width: 28px;
+    height: 28px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(135deg, #005A9C, #0089D6);
+    border-radius: 8px;
+}
+
+.account-card-info {
+    min-width: 0;
+}
+
+.account-card-name {
+    font-family: 'Space Grotesk', 'Geist', sans-serif;
+    color: #005A9C;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.2;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.account-card-email {
+    color: #737373;
+    font-size: 11px;
+    line-height: 1.2;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* ==============================
+   WELCOME HERO (empty chat state)
+============================== */
+.welcome-hero {
+    padding: 4px 28px 2px;
+}
+
+.welcome-greeting {
+    /* Pas de text-transform:uppercase : le nom (vrai nom ou repli Title
+       Case via friendly_name_from_email) doit s'afficher tel quel --
+       forcer les majuscules ici transformait "Fatma" en "FATMA", aussi
+       illisible que l'email brut que ce repli est cense remplacer. */
+    color: #FF7A00 !important;
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    margin-bottom: 2px !important;
+}
+
+.welcome-hero h2 {
+    font-family: 'Space Grotesk', 'Geist', sans-serif !important;
+    font-size: 25px !important;
+    font-weight: 800 !important;
+    letter-spacing: -0.6px;
+    color: #005A9C !important;
+    margin-bottom: 4px !important;
+}
+
+/* Positionne le bloc d'accueil (hero + pastilles) juste sous le sous-header,
+   plutot que centre au milieu d'un min-height de 55vh -- cette centrage
+   etait la vraie cause du grand vide au-dessus du bloc (pas le padding de
+   .welcome-hero, deja resserre), le bloc flottait au milieu d'une zone de
+   55% de la hauteur d'ecran quelle que soit sa propre taille. */
+.st-key-welcome_screen {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    padding-top: 8px;
+}
+
+.st-key-suggestion_row {
+    padding: 0 20px 4px;
+}
+
+/* ==============================
+   EXPANDER
+============================== */
+.streamlit-expanderHeader {
+    background: #f5f5f5 !important;
+    border: 1px solid #e5e5e5 !important;
+    border-radius: 12px !important;
+    color: #525252 !important;
+    font-size: 12px !important;
+    font-weight: 500 !important;
+}
+
+.streamlit-expanderContent {
+    background: #fafafa !important;
+    border: 1px solid #e5e5e5 !important;
+    border-radius: 0 0 12px 12px !important;
+    font-size: 12px !important;
+    color: #525252 !important;
+    font-family: 'Geist Mono', monospace !important;
+}
+
+/* ==============================
+   SCROLLBAR
+============================== */
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #d4d4d4; border-radius: 2px; }
+::-webkit-scrollbar-thumb:hover { background: #a3a3a3; }
+
+/* ==============================
+   LOGIN
+============================== */
+.login-wrap {
+    display: flex;
+    justify-content: center;
+    padding: 80px 0 24px;
+}
+
+.login-card {
+    text-align: center;
+    max-width: 360px;
+}
+
+.login-icon {
+    width: 56px;
+    height: 56px;
+    margin: 0 auto 16px;
+    background: linear-gradient(135deg, rgba(0,90,156,0.10), rgba(255,140,0,0.14));
+    border-radius: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.login-card h2 {
+    font-family: 'Space Grotesk', 'Geist', sans-serif !important;
+    color: #005A9C !important;
+    font-size: 26px !important;
+    font-weight: 800 !important;
+    margin-bottom: 4px !important;
+}
+
+.login-card p {
+    color: #737373 !important;
+    font-size: 14px !important;
+}
+
+/* Masque le texte d'aide natif de Streamlit ("Press Enter to submit form")
+   qui se superpose visuellement au contenu des champs dans un st.form. */
+[data-testid="InputInstructions"] {
+    display: none;
+}
+
+/* Lien "Créer un compte" / "Se connecter" stylé comme un lien texte plutot
+   qu'un gros bouton, sous le formulaire de connexion/inscription. */
+.st-key-auth_switch_link button {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    color: #005A9C !important;
+    font-size: 13px !important;
+    text-decoration: underline;
+}
+
+.st-key-auth_switch_link button:hover {
+    color: #FF8C00 !important;
+}
+
+/* ==============================
+   GENERAL TEXT
+============================== */
+.stMarkdown p { color: #525252 !important; font-size: 14px !important; }
+h1, h2, h3 { font-family: 'Space Grotesk', 'Geist', sans-serif !important; color: #005A9C !important; font-weight: 700 !important; }
+label { color: #525252 !important; }
+
+/* ==============================
+   ACTION CARDS (ecran d'accueil, grille 2x2)
+============================== */
+.st-key-action_card_row {
+    padding: 0 20px 2px;
+}
+
+/* Rangee de 4 sur desktop (voir st.columns(4) dans chat.py) : sur ecran
+   moyen, 4 colonnes cote a cote deviendraient trop etroites avant que le
+   repli natif Streamlit (1 colonne) ne se declenche -- force un repli en
+   grille 2x2 dans cette plage intermediaire. En dessous de 640px, le
+   comportement natif Streamlit (empilement 1 colonne) prend le relais. */
+@media (max-width: 1200px) and (min-width: 641px) {
+    .st-key-action_card_row [data-testid="stHorizontalBlock"] {
+        flex-wrap: wrap !important;
+    }
+    .st-key-action_card_row [data-testid="stHorizontalBlock"] > div {
+        flex: 1 1 45% !important;
+        min-width: 220px !important;
+    }
+}
+
+/* Selecteur par sous-chaine (meme technique que see_more_/see_less_ plus
+   haut) : st.container(key=...) genere une classe unique par carte
+   (st-key-action_card_0, _1, _2, _3), ce motif les cible toutes d'un
+   coup sans dupliquer la regle 4 fois. */
+[class*="st-key-action_card_"] {
+    background: #ffffff;
+    border: 1px solid #e5e5e5;
+    border-radius: 14px;
+    padding: 10px 14px 8px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.03);
+    margin-bottom: 8px;
+    transition: all 0.15s;
+}
+
+[class*="st-key-action_card_"]:hover {
+    border-color: rgba(0,90,156,0.3);
+    box-shadow: 0 8px 18px rgba(0,90,156,0.09);
+    transform: translateY(-1px);
+}
+
+.action-card-icon {
+    width: 30px;
+    height: 30px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    margin-bottom: 6px;
+}
+
+/* Teintes par carte (voir ACTION_CARDS dans chat_helpers.py) -- variete
+   visuelle carte par carte tout en restant dans la palette existante
+   bleu/orange/vert, pas de nouvelle couleur introduite. */
+.action-card-icon--blue { background: rgba(0,137,214,0.12); }
+.action-card-icon--green { background: rgba(22,163,74,0.12); }
+.action-card-icon--orange { background: rgba(255,140,0,0.12); }
+
+[class*="st-key-action_card_"] [data-testid="stButton"] button {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    text-align: left !important;
+    justify-content: flex-start !important;
+    color: #262626 !important;
+    font-weight: 700 !important;
+    font-size: 13.5px !important;
+    height: auto !important;
+    min-height: 0 !important;
+}
+
+[class*="st-key-action_card_"] [data-testid="stButton"] button:hover {
+    color: #005A9C !important;
+}
+
+[class*="st-key-action_card_"] [data-testid="stCaptionContainer"] {
+    margin-top: 1px !important;
+}
+
+[class*="st-key-action_card_"] [data-testid="stCaptionContainer"] p {
+    font-size: 11px !important;
+    color: #9ca3af !important;
+    line-height: 1.3 !important;
+}
+
+/* ==============================
+   ACTIVITY STEPS (checklist haut-niveau, apres chaque tour -- voir
+   build_activity_steps dans chat_helpers.py, jamais de chain-of-thought)
+============================== */
+.activity-steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 2px 0 8px;
+}
+
+.activity-step {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #15803d;
+    background: #f0fdf4;
+    border: 1px solid rgba(22,163,74,0.18);
+    padding: 4px 10px 4px 8px;
+    border-radius: 99px;
+}
+
+.activity-step svg {
+    flex-shrink: 0;
+}
+
+/* ==============================
+   RIGHT PANEL (Agent Status / Current Conversation / Useful Sources /
+   Need help) -- position:fixed pour la meme raison que .app-topbar : pas
+   de conteneur commun avec le panneau de chat assez tot dans le DOM
+   Streamlit pour un vrai layout 3 colonnes en flux normal. Voir
+   app/ui/right_panel.py -- toutes les valeurs affichees sont reelles
+   (session_state, liste d'outils enregistres, dernieres citations),
+   rien n'est fige en dur.
+============================== */
+.right-panel {
+    position: fixed;
+    top: 84px;
+    right: 20px;
+    width: 300px;
+    max-height: calc(100vh - 104px);
+    overflow-y: auto;
+    z-index: 500;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.right-panel-card {
+    background: #ffffff;
+    border: 1px solid #e5e5e5;
+    border-radius: 16px;
+    padding: 14px 16px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.03);
+    flex-shrink: 0;
+}
+
+.right-panel-card-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: 'Space Grotesk', 'Geist', sans-serif;
+    font-weight: 700;
+    font-size: 13px;
+    letter-spacing: -0.1px;
+    color: #005A9C;
+    padding-bottom: 9px;
+    margin-bottom: 8px;
+    border-bottom: 1px solid #f5f5f5;
+}
+
+.status-pill {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: #f0fdf4;
+    color: #16a34a;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: 99px;
+    box-shadow: 0 0 0 1px rgba(22,163,74,0.12);
+}
+
+.status-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    padding: 6px 0;
+    border-bottom: 1px solid #f5f5f5;
+}
+
+.status-row:last-child { border-bottom: none; }
+
+.status-label {
+    color: #9ca3af;
+    font-weight: 500;
+}
+
+.status-value {
+    color: #005A9C;
+    font-weight: 700;
+    text-align: right;
+    max-width: 62%;
+    background: #f8fafc;
+    padding: 2px 9px;
+    border-radius: 8px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.current-conv-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: #f8fafc;
+    border-radius: 10px;
+    padding: 9px 11px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #262626;
+}
+
+.current-conv-text {
+    flex: 1;
+    min-width: 0;
+}
+
+.current-conv-title {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.current-conv-time {
+    display: block;
+    font-size: 10.5px;
+    font-weight: 500;
+    color: #9ca3af;
+    margin-top: 1px;
+}
+
+.right-panel-card-action {
+    margin-left: auto;
+    font-size: 11px;
+    font-weight: 600;
+    color: #9ca3af;
+}
+
+.source-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    color: #262626;
+    padding: 6px 0;
+    border-bottom: 1px solid #f5f5f5;
+}
+
+.source-row:last-child { border-bottom: none; }
+
+.source-row span:first-child {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.source-badge {
+    flex-shrink: 0;
+    background: #eaf3fa;
+    color: #005A9C;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 99px;
+}
+
+.source-badge-rag {
+    background: #eaf3fa;
+    color: #005A9C;
+}
+
+.source-badge-tool {
+    background: #fff4e6;
+    color: #c2570c;
+}
+
+.right-panel-empty {
+    color: #9ca3af;
+    font-size: 12px;
+    font-style: italic;
+}
+
+.right-panel-help {
+    display: flex;
+    gap: 10px;
+    background: linear-gradient(135deg, rgba(255,193,7,0.08), rgba(255,140,0,0.05));
+    border-color: rgba(255,140,0,0.2);
+}
+
+.right-panel-help-title {
+    font-weight: 700;
+    font-size: 13px;
+    color: #B45309;
+    margin-bottom: 2px;
+}
+
+.right-panel-help-text {
+    font-size: 11px;
+    color: #737373;
+    line-height: 1.4;
+}
+
+/* ==============================
+   RESPONSIVE — tablette/petits ecrans (voir aussi le comportement natif
+   Streamlit de repliage de la sidebar, non modifie ici). Le panneau de
+   droite se masque en dessous de 1200px pour laisser la place au chat ;
+   les pastilles AWS Bedrock/LangGraph/RAG se masquent en dessous de
+   900px pour ne pas ecraser le nom de l'app sur les topbars etroites.
+   Le compositeur (chat_input, position native "bottom" de Streamlit,
+   non touchee ici) reste toujours accessible quelle que soit la largeur.
+============================== */
+@media (max-width: 1200px) {
+    .right-panel { display: none; }
+    /* Le panneau de droite disparait : la largeur "calc(100% - 340px)" de
+       la regle de base (qui reservait sa place) n'a plus lieu d'etre et
+       doit etre annulee ici, sinon la zone de chat reste ecrasee a une
+       largeur quasi nulle (bug reproduit a 400px : colonne de ~60px de
+       large). `width: auto` laisse l'element occuper tout l'espace
+       restant du parent une fois les marges gauche/droite retirees. */
+    /* width:auto seul ne suffit pas ici : la regle de base plus haut
+       force align-self:flex-start (necessaire en desktop pour eviter que
+       le flex parent centre la boite, voir son commentaire) -- mais
+       align-self:flex-start desactive aussi le stretch en axe transverse,
+       donc width:auto se met a resoudre en "fit-content" (retrecit au
+       contenu, mesure : 356px au lieu de remplir les 928px disponibles)
+       plutot que "remplit le parent". Remettre align-self:stretch ici
+       restaure le comportement de remplissage attendu maintenant que le
+       panneau de droite (raison du flex-start) est masque a cette largeur. */
+    [data-testid="stMainBlockContainer"][data-testid="stMainBlockContainer"] {
+        margin-right: 20px !important;
+        width: auto !important;
+        max-width: none !important;
+        align-self: stretch !important;
+    }
+}
+
+@media (max-width: 900px) {
+    .app-topbar-pills { display: none; }
+    .app-topbar-icon-btn { display: none; }
+    /* Les pastilles portaient le margin-left:auto qui pousse tout ce qui
+       suit a droite -- une fois masquees, le chip utilisateur doit prendre
+       ce role lui-meme, sinon il retombe juste apres "Online" au lieu de
+       rester aligne a droite. */
+    .app-topbar-user { margin-left: auto; }
+}
+
+@media (max-width: 640px) {
+    [data-testid="stMainBlockContainer"] { margin-left: 8px !important; margin-right: 8px !important; }
+    .app-topbar { padding: 0 14px; }
+    .app-topbar-status { display: none; }
+    /* Ne garde que l'avatar (initiales) du chip utilisateur : le nom
+       complet a cote du logo+nom de l'app + le badge Online deja masque
+       laisserait trop peu de place sur un topbar de 640px et en dessous. */
+    .app-topbar-user-name,
+    .app-topbar-user svg { display: none; }
+    .app-topbar-user { padding: 0; background: none; border: none; }
+}

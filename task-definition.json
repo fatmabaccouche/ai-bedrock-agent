@@ -1,0 +1,51 @@
+{
+  "family": "ai-bedrock-agent-task",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": [
+    "FARGATE"
+  ],
+  "cpu": "512",
+  "memory": "1024",
+  "executionRoleArn": "arn:aws:iam::014498640042:role/ecsTaskExecutionRole",
+  "taskRoleArn": "arn:aws:iam::014498640042:role/ecsTaskExecutionRole",
+  "containerDefinitions": [
+    {
+      "name": "ai-bedrock-agent",
+      "image": "014498640042.dkr.ecr.us-east-1.amazonaws.com/ai-bedrock-agent:latest",
+      "essential": true,
+      "portMappings": [
+        {
+          "containerPort": 8501,
+          "hostPort": 8501,
+          "protocol": "tcp"
+        }
+      ],
+      "environment": [
+        {
+          "name": "AWS_BEDROCK_REGION",
+          "value": "us-east-1"
+        },
+        {
+          "name": "AWS_DYNAMODB_REGION",
+          "value": "us-east-1"
+        },
+        {
+          "name": "BEDROCK_MODEL_ID",
+          "value": "us.anthropic.claude-haiku-4-5-20251001-v1:0"
+        },
+        {
+          "name": "DYNAMODB_TABLE",
+          "value": "AgentUserMemory"
+        },
+        {
+          "name": "USER_ID",
+          "value": "fatma"
+        },
+        {
+          "name": "TAVILY_API_KEY",
+          "value": "***TAVILY_API_KEY_REMOVED***"
+        }
+      ]
+    }
+  ]
+}

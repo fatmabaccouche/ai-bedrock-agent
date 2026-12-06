@@ -1,0 +1,216 @@
+import io
+import base64
+import numpy as np
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from pydantic import BaseModel, Field
+from langchain_core.tools import tool
+import app.tools.core.python_tool as pt
+from app.tools.electronics.cem.cem_limits import (
+    get_limite_conduite,
+    get_limite_rayonnee,
+    NORMES_SUPPORTEES,
+)
+
+
+class CEMCheckerInput(BaseModel):
+    emission_type: str = Field(
+        description="Type d'emission : 'conduite' (150kHz-30MHz) ou 'rayonnee' (30MHz-1GHz)"
+    )
+    frequency_mhz: float = Field(
+        description="Frequence de mesure en MHz (ex: 0.15 pour 150kHz, 100 pour 100MHz)"
+    )
+    measured_level: float = Field(
+        description="Niveau mesure en dBµV (pour conduite) ou dBµV/m (pour rayonnee)"
+    )
+    equipment_class: str = Field(
+        description="Classe de l'equipement : 'A' (industriel) ou 'B' (residentiel)"
+    )
+    standard: str = Field(
+        default="EN55032",
+        description="Norme de reference : 'EN55032' ou 'CISPR22' uniquement (memes "
+        "limites Classe A/B) -- seules normes dont les limites sont implementees ; "
+        "toute autre valeur (ex: 'EN55011', dont les limites ISM sont reellement "
+        "differentes) est refusee plutot que de renvoyer un faux verdict."
+    )
+
+
+@tool(args_schema=CEMCheckerInput)
+def cem_checker(
+    emission_type: str,
+    frequency_mhz: float,
+    measured_level: float,
+    equipment_class: str,
+    standard: str = "EN55032",
+) -> str:
+    """
+    Verifie la conformite CEM d'un equipement selon les normes EN 55032 / CISPR 22
+    (seules normes supportees -- toute autre valeur de `standard` est refusee).
+    Compare le niveau d'emission mesure avec les limites normatives.
+    Retourne un verdict CONFORME ou NON CONFORME avec la marge et un graphique.
+    Utiliser pour toute verification de conformite electromagnetique.
+    """
+
+    # Validation
+    if emission_type not in ["conduite", "rayonnee"]:
+        return (
+            "ERREUR DE FORMAT : emission_type doit etre 'conduite' ou 'rayonnee'."
+        )
+
+    if equipment_class.upper() not in ["A", "B"]:
+        return (
+            "ERREUR DE FORMAT : equipment_class doit etre 'A' ou 'B'."
+        )
+
+    if standard.strip().upper() not in NORMES_SUPPORTEES:
+        return (
+            f"ERREUR DE FORMAT : standard doit etre parmi {NORMES_SUPPORTEES} "
+            f"(seules normes dont les limites sont reellement implementees dans "
+            f"cet outil -- EN55011 par exemple a des limites ISM differentes, non "
+            f"disponibles ici). Valeur recue : '{standard}'."
+        )
+
+    classe = equipment_class.upper()
+
+    try:
+        # Recuperer la limite normative
+        if emission_type == "conduite":
+            if not (0.15 <= frequency_mhz <= 30):
+                return (
+                    f"ERREUR : Pour les emissions conduites, la frequence doit etre "
+                    f"entre 0.15 MHz et 30 MHz. Valeur recue : {frequency_mhz} MHz."
+                )
+            limite = get_limite_conduite(frequency_mhz, classe)
+            unite = "dBµV"
+            type_label = "Emission conduite"
+        else:
+            if not (30 <= frequency_mhz <= 1000):
+                return (
+                    f"ERREUR : Pour les emissions rayonnees, la frequence doit etre "
+                    f"entre 30 MHz et 1000 MHz. Valeur recue : {frequency_mhz} MHz."
+                )
+            limite = get_limite_rayonnee(frequency_mhz, classe)
+            unite = "dBµV/m"
+            type_label = "Emission rayonnee"
+
+        if limite is None:
+            return (
+                f"ERREUR : Aucune limite trouvee pour {frequency_mhz} MHz "
+                f"en {emission_type}."
+            )
+
+        # Calcul de la marge
+        marge = limite - measured_level
+        conforme = marge >= 0
+
+        # Verdict
+        verdict = "CONFORME" if conforme else "NON CONFORME"
+        marge_str = (
+            f"+{marge:.1f} dB en dessous de la limite"
+            if conforme
+            else f"{abs(marge):.1f} dB au-dessus de la limite"
+        )
+
+        # Graphique
+        plt.close("all")
+        fig, ax = plt.subplots(figsize=(10, 5))
+        fig.patch.set_facecolor('#1a1a1a')
+        ax.set_facecolor('#141414')
+
+        # Tracer les limites sur la plage de frequences
+        if emission_type == "conduite":
+            freqs = np.logspace(
+                np.log10(0.15), np.log10(30), 500
+            )
+            limites_a = [get_limite_conduite(f, "A") for f in freqs]
+            limites_b = [get_limite_conduite(f, "B") for f in freqs]
+        else:
+            freqs = np.logspace(
+                np.log10(30), np.log10(1000), 500
+            )
+            limites_a = [get_limite_rayonnee(f, "A") for f in freqs]
+            limites_b = [get_limite_rayonnee(f, "B") for f in freqs]
+
+        ax.plot(freqs, limites_a, color='#f97316', linewidth=1.5,
+                linestyle='--', label='Limite Classe A', alpha=0.7)
+        ax.plot(freqs, limites_b, color='#6366f1', linewidth=1.5,
+                linestyle='--', label='Limite Classe B', alpha=0.7)
+
+        # Point de mesure
+        color_point = '#22c55e' if conforme else '#ef4444'
+        ax.scatter(
+            [frequency_mhz], [measured_level],
+            color=color_point, s=150, zorder=5,
+            label=f'Mesure : {measured_level} {unite}'
+        )
+        ax.axvline(
+            x=frequency_mhz, color=color_point,
+            linestyle=':', linewidth=1, alpha=0.5
+        )
+        ax.axhline(
+            y=limite, color='#6366f1' if classe == 'B' else '#f97316',
+            linestyle=':', linewidth=1, alpha=0.5
+        )
+
+        # Zone de marge
+        if conforme:
+            ax.fill_between(
+                [frequency_mhz * 0.8, frequency_mhz * 1.2],
+                [measured_level, measured_level],
+                [limite, limite],
+                color='#22c55e', alpha=0.1,
+                label=f'Marge : {marge:.1f} dB'
+            )
+        else:
+            ax.fill_between(
+                [frequency_mhz * 0.8, frequency_mhz * 1.2],
+                [limite, limite],
+                [measured_level, measured_level],
+                color='#ef4444', alpha=0.1,
+                label=f'Depassement : {abs(marge):.1f} dB'
+            )
+
+        # Titre et labels
+        verdict_color = '#22c55e' if conforme else '#ef4444'
+        ax.set_title(
+            f'{type_label} — {standard} Classe {classe} — {verdict}',
+            color=verdict_color, fontsize=13, fontweight='bold'
+        )
+        ax.set_xlabel('Frequence (MHz)', color='#a3a3a3')
+        ax.set_ylabel(f'Niveau ({unite})', color='#a3a3a3')
+        ax.set_xscale('log')
+        ax.tick_params(colors='#a3a3a3')
+        for spine in ax.spines.values():
+            spine.set_color('#2a2a2a')
+        ax.grid(True, color='#2a2a2a', linestyle='--', alpha=0.5, which='both')
+        ax.legend(
+            facecolor='#1a1a1a', edgecolor='#2a2a2a',
+            labelcolor='#a3a3a3', fontsize=10
+        )
+
+        plt.tight_layout()
+
+        # Sauvegarde
+        buf = io.BytesIO()
+        plt.savefig(
+            buf, format="png", dpi=150,
+            bbox_inches="tight", facecolor='#1a1a1a'
+        )
+        plt.close("all")
+        pt.last_graph_b64 = base64.b64encode(buf.getvalue()).decode()
+
+        return (
+            f"VERIFICATION CEM — {standard} Classe {classe}\n\n"
+            f"Type d'emission : {type_label}\n"
+            f"Frequence : {frequency_mhz} MHz "
+            f"({frequency_mhz * 1000:.0f} kHz)\n"
+            f"Niveau mesure : {measured_level} {unite}\n"
+            f"Limite normative : {limite} {unite}\n"
+            f"Marge : {marge_str}\n\n"
+            f"VERDICT : {verdict}\n\n"
+            f"GRAPH_GENERATED — Graphique de conformite affiche."
+        )
+
+    except Exception as e:
+        return f"ERREUR CEM : {e}."
